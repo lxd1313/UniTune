@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build & Release Outputs
+dist/
+dist-electron/
+release/
+coverage/
+
+# Environment & Local Secrets
+.env
+.env.*
+secrets.enc.json
+store.json
+*.bak
+*.tmp
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini

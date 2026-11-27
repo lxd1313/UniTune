@@ -1,0 +1,63 @@
+{
+  "name": "unitune-music-player",
+  "version": "1.0.0",
+  "description": "合声 (UniTune) — 跨平台桌面音乐播放器，聚合 QQ 音乐、网易云音乐及公开免费音源，保留登录态与多主题动效",
+  "author": "lxd1313",
+  "license": "MIT",
+  "homepage": "https://github.com/lxd1313/UniTune",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lxd1313/UniTune.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lxd1313/UniTune/issues"
+  },
+  "keywords": [
+    "electron",
+    "react",
+    "typescript",
+    "music-player",
+    "desktop-app",
+    "qqmusic",
+    "netease",
+    "audio-visualizer",
+    "lyrics"
+  ],
+  "main": "dist-electron/main.mjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:electron": "node scripts/build-electron.mjs && electron .",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:web": "vite build",
+    "build": "vite build && node scripts/build-electron.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "icon": "node scripts/generate-icon.mjs",
+    "pack": "node scripts/generate-icon.mjs && vite build && node scripts/build-electron.mjs && electron-builder --win --dir",
+    "shortcut": "powershell -ExecutionPolicy Bypass -File scripts/create-desktop-shortcut.ps1"
+  },
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "^4.41.1",
+    "lucide-react": "^0.511.0",
+    "music-metadata": "^11.0.0",
+    "qqmusic-api-enhanced": "^1.0.11",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "35.7.5",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.4",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}

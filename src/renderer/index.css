@@ -1,0 +1,249 @@
+@import "tailwindcss";
+
+:root,
+html[data-theme="shelf-dark"] {
+  color-scheme: dark;
+  --bg-app: #0c111a;
+  --bg-sidebar: rgba(15, 22, 34, 0.78);
+  --bg-panel: rgba(22, 31, 48, 0.65);
+  --bg-card: rgba(30, 41, 59, 0.56);
+  --bg-card-hover: rgba(44, 59, 82, 0.74);
+  --bg-player: rgba(15, 23, 38, 0.86);
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #38bdf8;
+  --accent-2: #10b981;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --cover-rgb-1: 56, 189, 248;
+  --cover-rgb-2: 129, 140, 248;
+  --cover-rgb-3: 16, 185, 129;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.35);
+  --scrollbar-track: transparent;
+  --surface-hover: rgba(148, 163, 184, 0.14);
+  --cover-placeholder-bg: rgba(30, 41, 59, 0.72);
+  --status-success-text: #6ee7b7;
+  --status-warning-text: #fcd34d;
+}
+
+html[data-theme="cider-light"] {
+  color-scheme: light;
+  --bg-app: #f4f6fb;
+  --bg-sidebar: rgba(255, 255, 255, 0.82);
+  --bg-panel: rgba(255, 255, 255, 0.75);
+  --bg-card: rgba(255, 255, 255, 0.9);
+  --bg-card-hover: rgba(241, 245, 249, 0.98);
+  --bg-player: rgba(255, 255, 255, 0.92);
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #e11d48;
+  --accent-2: #2563eb;
+  --accent-soft: rgba(225, 29, 72, 0.12);
+  --scrollbar-thumb: rgba(100, 116, 139, 0.38);
+  --scrollbar-track: transparent;
+  --surface-hover: rgba(15, 23, 42, 0.06);
+  --cover-placeholder-bg: rgba(226, 232, 240, 0.85);
+  --status-success-text: #047857;
+  --status-warning-text: #b45309;
+}
+
+html[data-theme="oled-geek"] {
+  color-scheme: dark;
+  --bg-app: #000000;
+  --bg-sidebar: #050507;
+  --bg-panel: #0a0a0d;
+  --bg-card: #111116;
+  --bg-card-hover: #191922;
+  --bg-player: rgba(8, 8, 11, 0.95);
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --text-primary: #ffffff;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent: #22c55e;
+  --accent-2: #06b6d4;
+  --accent-soft: rgba(34, 197, 94, 0.16);
+  --scrollbar-thumb: rgba(161, 161, 170, 0.35);
+  --scrollbar-track: transparent;
+  --surface-hover: rgba(255, 255, 255, 0.1);
+  --cover-placeholder-bg: rgba(24, 24, 27, 0.88);
+  --status-success-text: #6ee7b7;
+  --status-warning-text: #fcd34d;
+}
+
+html[data-theme="dynamic-glass"] {
+  color-scheme: dark;
+  --bg-app: rgb(14, 16, 28);
+  --bg-sidebar: rgba(15, 18, 32, 0.62);
+  --bg-panel: rgba(20, 24, 42, 0.52);
+  --bg-card: rgba(255, 255, 255, 0.08);
+  --bg-card-hover: rgba(255, 255, 255, 0.15);
+  --bg-player: rgba(14, 17, 30, 0.78);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: rgb(var(--cover-rgb-1));
+  --accent-2: rgb(var(--cover-rgb-2));
+  --accent-soft: rgba(var(--cover-rgb-1), 0.22);
+  --scrollbar-thumb: rgba(226, 232, 240, 0.34);
+  --scrollbar-track: transparent;
+  --surface-hover: rgba(255, 255, 255, 0.1);
+  --cover-placeholder-bg: rgba(30, 41, 59, 0.72);
+  --status-success-text: #6ee7b7;
+  --status-warning-text: #fcd34d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.app-ambient-backdrop {
+  background:
+    radial-gradient(circle at 12% 14%, rgba(var(--cover-rgb-1), 0.22), transparent 44%),
+    radial-gradient(circle at 86% 20%, rgba(var(--cover-rgb-2), 0.2), transparent 46%),
+    radial-gradient(circle at 60% 88%, rgba(var(--cover-rgb-3), 0.16), transparent 50%),
+    var(--bg-app);
+  transition: background 600ms ease;
+}
+
+html[data-theme="cider-light"] .app-ambient-backdrop {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(var(--cover-rgb-1), 0.14), transparent 46%),
+    radial-gradient(circle at 84% 18%, rgba(var(--cover-rgb-2), 0.12), transparent 46%),
+    var(--bg-app);
+}
+
+html[data-theme="oled-geek"] .app-ambient-backdrop {
+  background: #000000;
+}
+
+html[data-backdrop="solid"] .app-ambient-backdrop {
+  background: var(--bg-app);
+}
+
+html[data-backdrop="gradient"] .app-ambient-backdrop {
+  background: var(--bg-gradient, var(--bg-app));
+}
+
+/* 现代标准滚动条（不对其做动画，符合规范） */
+.scroller {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .scroller {
+    scrollbar-width: auto;
+  }
+  .scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  .scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* 原生模态弹窗滚轮隔离 */
+dialog.unitune-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  max-width: min(92vw, 540px);
+  width: 100%;
+}
+
+dialog.unitune-dialog[open] {
+  display: block;
+}
+
+dialog.unitune-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.unitune-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vinyl-spin {
+  animation: spinSlow 18s linear infinite;
+}
+
+.vinyl-paused {
+  animation-play-state: paused;
+}
+
+html.transparent-window,
+html.transparent-window body,
+html.transparent-window #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.hover-surface:hover {
+  background: var(--surface-hover);
+}
+
+.cover-placeholder {
+  background: var(--cover-placeholder-bg);
+}
+
+.badge-vip {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--status-warning-text);
+}
+
+.status-banner-ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: var(--status-success-text);
+}
+
+html[data-theme="cider-light"] .source-badge {
+  filter: brightness(0.76) saturate(1.25);
+}

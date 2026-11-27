@@ -1,0 +1,30 @@
+{
+  appId: "com.unitune.musicplayer",
+  productName: "合声 UniTune",
+  directories: {
+    output: "release",
+  },
+  files: [
+    "dist/**/*",
+    "dist-electron/**/*",
+    "!dist-electron/**/*.map",
+    "assets/**/*",
+    "package.json",
+  ],
+  extraResources: [
+    {
+      from: "assets",
+      to: "assets",
+    },
+  ],
+  asar: true,
+  asarUnpack: [
+    "node_modules/@neteasecloudmusicapienhanced/**",
+    "node_modules/qqmusic-api-enhanced/**",
+  ],
+  win: {
+    icon: "assets/icon.ico",
+    target: ["dir"],
+    signAndEditExecutable: false,
+  },
+}
