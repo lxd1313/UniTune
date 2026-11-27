@@ -180,9 +180,24 @@ export interface AppConfig {
   visualizer: VisualizerMode;
   playMode: PlayMode;
   volume: number;
+  autoCheckUpdate?: boolean;
   localFolders: string[];
   sourceSettings: SourceSettings;
   customSources: CustomSourceConfig[];
+}
+
+export interface UpdateCheckResult {
+  status: 'up-to-date' | 'update-available' | 'error';
+  currentVersion: string;
+  latestVersion: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseUrl: string;
+  downloadUrl?: string;
+  assetName?: string;
+  publishedAt?: string;
+  checkedAt: number;
+  errorMessage?: string;
 }
 
 export interface SearchResult {
@@ -214,6 +229,8 @@ export interface PlaybackSnapshot {
   lyricTranslation?: string;
   desktopLyricVisible: boolean;
   desktopLyricLocked?: boolean;
+  hasUpdate?: boolean;
+  latestVersion?: string;
   theme: ThemeId;
 }
 
@@ -232,6 +249,7 @@ export type TrayCommand =
         | 'open-skins'
         | 'open-settings'
         | 'open-accounts'
+        | 'check-update'
         | 'show-main'
         | 'quit';
     }
@@ -286,4 +304,13 @@ export interface UniTuneApi {
   sendTrayCommand: (cmd: TrayCommand) => Promise<void>;
   onTrayCommand: (callback: (cmd: TrayCommand) => void) => () => void;
   setDesktopLyricLocked: (locked: boolean) => Promise<void>;
+
+  getAppVersion: () => Promise<string>;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
+  downloadUpdateAsset: (
+    downloadUrl: string,
+    assetName?: string
+  ) => Promise<{ ok: boolean; savedPath?: string; error?: string }>;
+  openReleasePage: (url?: string) => Promise<void>;
+  onUpdateStatus: (callback: (result: UpdateCheckResult) => void) => () => void;
 }

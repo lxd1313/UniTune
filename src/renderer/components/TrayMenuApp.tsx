@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowUpCircle,
   Disc3,
   Heart,
   Lock,
@@ -216,6 +217,22 @@ export function TrayMenuApp() {
           >
             <Settings className="w-4 h-4 text-slate-500" />
             <span>设置与音源</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => send({ type: 'check-update' })}
+            className="w-full flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5">
+              <ArrowUpCircle className="w-4 h-4 text-slate-500" />
+              <span>检查更新</span>
+            </span>
+            {snap.hasUpdate && snap.latestVersion && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500 text-white">
+                v{snap.latestVersion}
+              </span>
+            )}
           </button>
 
           <button

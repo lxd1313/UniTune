@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
 import {
+  ArrowUpCircle,
   Minus,
   Maximize2,
   Palette,
@@ -22,6 +23,8 @@ export function TitleBar() {
     setNowPlayingOpen,
     nowPlayingOpen,
     currentTrack,
+    updateInfo,
+    setUpdateModalOpen,
   } = useAppStore();
 
   const handleSubmit = (e: FormEvent) => {
@@ -77,6 +80,18 @@ export function TitleBar() {
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>动效播放页</span>
+          </button>
+        )}
+
+        {updateInfo?.status === 'update-available' && (
+          <button
+            type="button"
+            onClick={() => setUpdateModalOpen(true)}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer status-banner-ok"
+            title={`发现新版本 v${updateInfo.latestVersion}，点击查看更新`}
+          >
+            <ArrowUpCircle className="w-3.5 h-3.5" />
+            <span>新版 v{updateInfo.latestVersion}</span>
           </button>
         )}
 

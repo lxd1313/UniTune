@@ -1,5 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Download, LogOut, Palette, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Download,
+  ExternalLink,
+  LogOut,
+  Palette,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { CustomSourceConfig, ThemeId, VisualizerMode } from '@shared/types';
 import { useAppStore } from '../store/useAppStore';
 
@@ -67,6 +78,11 @@ export function SettingsView() {
     setActiveTab,
     updateConfig,
     reloadAfterBackupImport,
+    appVersion,
+    updateInfo,
+    checkingUpdate,
+    checkForUpdates,
+    openReleasePage,
     notify,
   } = useAppStore();
   const [customName, setCustomName] = useState('');
@@ -338,7 +354,67 @@ export function SettingsView() {
         </form>
       </section>
 
-      {/* 5. 备份导出、导入与完全退出 */}
+      {/* 5. 版本更新与自动检查 */}
+      <section
+        className="p-4 rounded-2xl border space-y-3"
+        style={{
+          background: 'var(--bg-card)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold flex items-center gap-2">
+              <ArrowUpCircle className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <span>版本信息与自动更新推送</span>
+            </h2>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+              当前版本：v{appVersion}
+              {updateInfo?.status === 'update-available'
+                ? ` · 发现新版本 v${updateInfo.latestVersion}`
+                : updateInfo?.status === 'up-to-date'
+                  ? ' · 已是最新版'
+                  : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void checkForUpdates(true)}
+              disabled={checkingUpdate}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              style={{ background: 'var(--accent)' }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <span>{checkingUpdate ? '检查中...' : '立即检查更新'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void openReleasePage('https://github.com/lxd1313/UniTune')}
+              className="px-3 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>GitHub 仓库</span>
+            </button>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2.5 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.autoCheckUpdate !== false}
+            onChange={(e) =>
+              void updateConfig({ autoCheckUpdate: e.target.checked })
+            }
+            style={{ accentColor: 'var(--accent)' }}
+          />
+          <span>启动应用时自动检查 GitHub 新版本并推送系统更新提醒</span>
+        </label>
+      </section>
+
+      {/* 6. 备份导出、导入与完全退出 */}
       <section className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <button

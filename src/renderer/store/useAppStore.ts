@@ -10,6 +10,7 @@ import type {
   SourceId,
   ThemeId,
   Track,
+  UpdateCheckResult,
   VisualizerMode,
 } from '@shared/types';
 import { audioEngine } from '../audio/audioEngine';
@@ -77,6 +78,11 @@ interface AppState {
   loginModalSource: SourceId | null;
   loginModalQrMode: QrLoginMode | null;
   createPlaylistOpen: boolean;
+  appVersion: string;
+  updateInfo: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  downloadingUpdate: boolean;
+  updateModalOpen: boolean;
   toasts: ToastNotice[];
 
   bootstrap: () => Promise<void>;
@@ -131,6 +137,11 @@ interface AppState {
 
   pickLocalFolder: () => Promise<void>;
   scanLocalTracks: () => Promise<void>;
+
+  checkForUpdates: (openDialog?: boolean) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  openReleasePage: (url?: string) => Promise<void>;
+  setUpdateModalOpen: (open: boolean) => void;
 }
 
 const api = () => window.unitune;
@@ -180,6 +191,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   loginModalSource: null,
   loginModalQrMode: null,
   createPlaylistOpen: false,
+  appVersion: '1.1.0',
+  updateInfo: null,
+  checkingUpdate: false,
+  downloadingUpdate: false,
+  updateModalOpen: false,
   toasts: [],
 
   notify(text, tone = 'info') {
@@ -239,16 +255,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       } else if (cmd.type === 'open-accounts') {
         restoreIfMini();
         set({ activeTab: 'accounts', nowPlayingOpen: false });
+      } else if (cmd.type === 'check-update') {
+        restoreIfMini();
+        set({ nowPlayingOpen: false });
+        void get().checkForUpdates(true);
       }
     });
 
-    const [sources, config, accounts, customPlaylists, remotePlaylists] =
+    api().onUpdateStatus((result) => {
+      set({ updateInfo: result });
+      if (result.status === 'update-available') {
+        get().notify(`发现新版本 v${result.latestVersion}，可点击右上角查看更新`, 'info');
+      }
+    });
+
+    const [sources, config, accounts, customPlaylists, remotePlaylists, appVersion] =
       await Promise.all([
         api().getSources(),
         api().getConfig(),
         api().getAccounts(),
         api().getCustomPlaylists(),
         api().getRemotePlaylists(),
+        api().getAppVersion().catch(() => '1.1.0'),
       ]);
 
     applySkinToDocument(
@@ -263,6 +291,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       accounts,
       customPlaylists,
       remotePlaylists,
+      appVersion,
       muted: config.volume <= 0,
       lastNonZeroVolume: config.volume > 0 ? config.volume : 0.78,
     });
@@ -824,5 +853,46 @@ export const useAppStore = create<AppState>((set, get) => ({
   async scanLocalTracks() {
     const localTracks = await api().scanLocalTracks();
     set({ localTracks });
+  },
+
+  async checkForUpdates(openDialog = false) {
+    set({ checkingUpdate: true });
+    if (openDialog) set({ updateModalOpen: true });
+    try {
+      const result = await api().checkForUpdates();
+      set({ updateInfo: result, checkingUpdate: false });
+      if (result.status === 'up-to-date' && !openDialog) {
+        get().notify(`当前已是最新版本 v${result.currentVersion}`, 'success');
+      } else if (result.status === 'error' && !openDialog) {
+        get().notify(result.errorMessage || '检查更新失败', 'warning');
+      }
+    } catch {
+      set({ checkingUpdate: false });
+      get().notify('检查更新失败，请稍后重试', 'error');
+    }
+  },
+
+  async downloadUpdate() {
+    const info = get().updateInfo;
+    if (!info?.downloadUrl) return;
+    set({ downloadingUpdate: true });
+    try {
+      const res = await api().downloadUpdateAsset(info.downloadUrl, info.assetName);
+      if (res.ok) {
+        get().notify(`新版已保存至下载目录：${res.savedPath}`, 'success');
+      } else {
+        get().notify(res.error || '下载更新失败', 'error');
+      }
+    } finally {
+      set({ downloadingUpdate: false });
+    }
+  },
+
+  async openReleasePage(url) {
+    await api().openReleasePage(url || get().updateInfo?.releaseUrl);
+  },
+
+  setUpdateModalOpen(open) {
+    set({ updateModalOpen: open });
   },
 }));

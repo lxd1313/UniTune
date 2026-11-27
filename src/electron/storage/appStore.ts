@@ -16,6 +16,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   visualizer: 'fluid-lyrics',
   playMode: 'sequence',
   volume: 0.78,
+  autoCheckUpdate: true,
   localFolders: [],
   sourceSettings: {
     enabledSources: {
@@ -77,6 +78,7 @@ function mergeConfig(base: AppConfig, incoming?: Partial<AppConfig>): AppConfig 
     ...incoming,
     skinId: incoming.skinId ?? incoming.theme ?? base.skinId ?? base.theme,
     customSkins: incoming.customSkins ?? base.customSkins ?? [],
+    autoCheckUpdate: incoming.autoCheckUpdate ?? base.autoCheckUpdate ?? true,
     localFolders: incoming.localFolders ?? base.localFolders,
     customSources: incoming.customSources ?? base.customSources,
     sourceSettings: {

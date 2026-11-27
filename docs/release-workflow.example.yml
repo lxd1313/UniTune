@@ -1,0 +1,31 @@
+# 可选模板：如需在 GitHub 云端自动构建 Windows 绿色包并上传到 Release，
+# 可在网页端或拥有 `workflow` 权限的 Token 下将本文件放到 `.github/workflows/release.yml`。
+name: Build and Release UniTune
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run pack
+      - name: Zip unpacked app
+        shell: pwsh
+        run: Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/UniTune-win-x64.zip" -Force
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/UniTune-win-x64.zip

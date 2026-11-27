@@ -8,6 +8,7 @@ import type {
   Track,
   TrayCommand,
   UniTuneApi,
+  UpdateCheckResult,
 } from '../shared/types';
 
 declare global {
@@ -99,6 +100,18 @@ const api: UniTuneApi = {
   },
   setDesktopLyricLocked: (locked: boolean) =>
     ipcRenderer.invoke('desktopLyric:setLocked', locked),
+
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdateAsset: (downloadUrl: string, assetName?: string) =>
+    ipcRenderer.invoke('update:download', downloadUrl, assetName),
+  openReleasePage: (url?: string) => ipcRenderer.invoke('update:openRelease', url),
+  onUpdateStatus: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, result: UpdateCheckResult) =>
+      callback(result);
+    ipcRenderer.on('update:status', handler);
+    return () => ipcRenderer.removeListener('update:status', handler);
+  },
 };
 
 contextBridge.exposeInMainWorld('unitune', api);

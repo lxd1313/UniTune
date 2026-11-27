@@ -8,8 +8,10 @@ import {
   globalShortcut,
   ipcMain,
   nativeImage,
+  Notification,
   safeStorage,
   screen,
+  shell,
   Tray,
 } from 'electron';
 import type {
@@ -20,6 +22,7 @@ import type {
   SourceId,
   Track,
   TrayCommand,
+  UpdateCheckResult,
 } from '../shared/types';
 import {
   clearOfficialLoginSession,
@@ -30,6 +33,11 @@ import { assertSafePublicUrl } from './sources/base';
 import { SourceRegistry } from './sources/registry';
 import { AppStore } from './storage/appStore';
 import { SecretStore } from './storage/secretStore';
+import {
+  checkGithubUpdates,
+  isAllowedReleaseUrl,
+  RELEASES_URL,
+} from './updater/updateChecker';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isSmokeTest = process.argv.includes('--smoke-test');
@@ -54,6 +62,7 @@ let latestSnapshot: PlaybackSnapshot = {
   lyricText: '合声 UniTune · 桌面歌词',
   desktopLyricVisible: false,
   desktopLyricLocked: false,
+  hasUpdate: false,
   theme: 'shelf-dark',
 };
 
@@ -500,6 +509,75 @@ async function bootstrapApp(): Promise<void> {
     ),
   }));
 
+  ipcMain.handle('app:version', () => app.getVersion());
+
+  const runUpdateCheck = async (pushSystemNotice: boolean): Promise<UpdateCheckResult> => {
+    const result = await checkGithubUpdates(app.getVersion());
+    if (result.status === 'update-available') {
+      latestSnapshot = {
+        ...latestSnapshot,
+        hasUpdate: true,
+        latestVersion: result.latestVersion,
+      };
+      broadcastSnapshot();
+      if (pushSystemNotice && Notification.isSupported()) {
+        const notice = new Notification({
+          title: `合声 UniTune 发现新版本 v${result.latestVersion}`,
+          body: '点击查看更新内容并下载最新版',
+        });
+        notice.on('click', () => {
+          showMainWindow();
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('update:status', result);
+          }
+        });
+        notice.show();
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update:status', result);
+    }
+    return result;
+  };
+
+  ipcMain.handle('update:check', () => runUpdateCheck(false));
+
+  ipcMain.handle('update:openRelease', async (_e, targetUrl?: string) => {
+    const url = targetUrl && isAllowedReleaseUrl(targetUrl) ? targetUrl : RELEASES_URL;
+    await shell.openExternal(url);
+  });
+
+  ipcMain.handle(
+    'update:download',
+    async (_e, downloadUrl: string, assetName?: string) => {
+      if (!isAllowedReleaseUrl(downloadUrl)) {
+        return { ok: false, error: '下载链接不在官方 GitHub Release 白名单内' };
+      }
+      try {
+        const res = await fetch(downloadUrl, {
+          headers: { 'User-Agent': 'UniTune-Updater/1.0' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!res.ok) {
+          return { ok: false, error: `下载失败 (HTTP ${res.status})` };
+        }
+        const rawName = (assetName || 'UniTune-Update.zip').replace(/[\\/:*?"<>|]/g, '_');
+        const safeName = path.basename(rawName) || 'UniTune-Update.zip';
+        const savePath = path.join(app.getPath('downloads'), safeName);
+        const buf = Buffer.from(await res.arrayBuffer());
+        fs.writeFileSync(savePath, buf);
+        shell.showItemInFolder(savePath);
+        return { ok: true, savedPath: savePath };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : '下载更新文件失败',
+        };
+      }
+    }
+  );
+
   ipcMain.handle('desktopLyric:setLocked', (_e, locked: boolean) => {
     desktopLyricLocked = Boolean(locked);
     if (desktopLyricWindow && !desktopLyricWindow.isDestroyed()) {
@@ -571,7 +649,8 @@ async function bootstrapApp(): Promise<void> {
       cmd.type === 'open-settings' ||
       cmd.type === 'open-skins' ||
       cmd.type === 'open-accounts' ||
-      cmd.type === 'open-now-playing'
+      cmd.type === 'open-now-playing' ||
+      cmd.type === 'check-update'
     ) {
       trayMenuWindow?.hide();
       showMainWindow();
@@ -590,6 +669,11 @@ async function bootstrapApp(): Promise<void> {
   if (!isSmokeTest) {
     createSystemTray();
     registerShortcuts();
+    if (appStore.getConfig().autoCheckUpdate !== false) {
+      setTimeout(() => {
+        void runUpdateCheck(true);
+      }, 4500);
+    }
   }
 
   app.on('before-quit', () => {

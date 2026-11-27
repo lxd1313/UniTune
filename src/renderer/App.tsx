@@ -15,6 +15,7 @@ import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SkinStoreView } from './components/SkinStoreView';
 import { TitleBar } from './components/TitleBar';
+import { UpdateDialog } from './components/UpdateDialog';
 import { useAppStore } from './store/useAppStore';
 
 export default function App() {
@@ -31,6 +32,7 @@ export default function App() {
     customPlaylists,
     loginModalSource,
     createPlaylistOpen,
+    updateModalOpen,
     togglePlay,
   } = useAppStore();
 
@@ -41,7 +43,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
-      if (loginModalSource || createPlaylistOpen) return;
+      if (loginModalSource || createPlaylistOpen || updateModalOpen) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (
@@ -58,7 +60,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [loginModalSource, createPlaylistOpen, togglePlay]);
+  }, [loginModalSource, createPlaylistOpen, updateModalOpen, togglePlay]);
 
   const activeLyric = useMemo(() => {
     const idx = findActiveLyricIndex(lyrics, currentTime);
@@ -129,6 +131,7 @@ export default function App() {
       <NowPlayingOverlay />
       <LoginDialog />
       <CreatePlaylistDialog />
+      <UpdateDialog />
 
       {/* 轻量通知气泡 */}
       <div className="fixed top-16 right-5 z-[60] space-y-2 pointer-events-none">
