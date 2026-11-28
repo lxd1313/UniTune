@@ -229,22 +229,6 @@ export interface CloudSyncConfig {
   lastSyncStatus?: string;
 }
 
-export interface MobileServerConfig {
-  enabled: boolean;
-  port: number;
-  token: string;
-  allowLan: boolean;
-}
-
-export interface MobileServerStatus {
-  running: boolean;
-  port: number;
-  token: string;
-  urls: string[];
-  qrDataUrl?: string;
-  error?: string;
-}
-
 export interface NasServerConfig {
   id: string;
   name: string;
@@ -320,7 +304,6 @@ export interface AppConfig {
   autoLaunch?: boolean;
   cache?: CacheConfig;
   cloudSync?: CloudSyncConfig;
-  mobileServer?: MobileServerConfig;
   nasServers?: NasServerConfig[];
   lyricShowTranslation?: boolean;
   lyricOffsets?: Record<string, number>;
@@ -528,9 +511,4 @@ export interface UniTuneApi {
   openReleasePage: (url?: string) => Promise<void>;
   onUpdateStatus: (callback: (result: UpdateCheckResult) => void) => () => void;
   onUpdateProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
-
-  getMobileServerStatus: () => Promise<MobileServerStatus>;
-  startMobileServer: (patch?: Partial<MobileServerConfig>) => Promise<MobileServerStatus>;
-  stopMobileServer: () => Promise<MobileServerStatus>;
-  rotateMobileServerToken: () => Promise<MobileServerStatus>;
 }

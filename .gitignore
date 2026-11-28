@@ -21,11 +21,3 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Mobile Native Build Artifacts
-android/.gradle/
-android/app/build/
-android/build/
-android/local.properties
-ios/App/Pods/
-ios/DerivedData/

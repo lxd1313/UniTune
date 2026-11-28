@@ -6,8 +6,6 @@ import type {
   AudioCacheStats,
   EqConfig,
   LyricLine,
-  MobileServerConfig,
-  MobileServerStatus,
   NasServerConfig,
   PlayHistoryItem,
   Playlist,
@@ -23,10 +21,6 @@ import type {
   UpdateDownloadProgress,
   VisualizerMode,
 } from '@shared/types';
-import {
-  getMobileServerConnection,
-  isDesktopElectron,
-} from '../api/mobileBridge';
 import { audioEngine } from '../audio/audioEngine';
 import { updateDynamicCoverPalette } from '../audio/colorExtract';
 import {
@@ -44,7 +38,6 @@ import {
 export type NavTab =
   | 'discover'
   | 'search'
-  | 'mobile-library'
   | 'playlist'
   | 'accounts'
   | 'local'
@@ -115,8 +108,6 @@ interface AppState {
   eqModalOpen: boolean;
   sleepTimerOpen: boolean;
   lyricSearchOpen: boolean;
-  mobileConnectOpen: boolean;
-  mobileServerStatus: MobileServerStatus | null;
 
   appVersion: string;
   updateInfo: UpdateCheckResult | null;
@@ -183,12 +174,6 @@ interface AppState {
   setEqModalOpen: (open: boolean) => void;
   setSleepTimerOpen: (open: boolean) => void;
   setLyricSearchOpen: (open: boolean) => void;
-  setMobileConnectOpen: (open: boolean) => void;
-  refreshMobileServerStatus: () => Promise<void>;
-  startMobileServer: (patch?: Partial<MobileServerConfig>) => Promise<void>;
-  stopMobileServer: () => Promise<void>;
-  rotateMobileServerToken: () => Promise<void>;
-  reconnectMobileServer: () => Promise<void>;
   toggleFavoriteCurrent: () => Promise<void>;
 
   refreshAccounts: () => Promise<void>;
@@ -310,8 +295,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   eqModalOpen: false,
   sleepTimerOpen: false,
   lyricSearchOpen: false,
-  mobileConnectOpen: false,
-  mobileServerStatus: null,
 
   appVersion: '1.1.0',
   updateInfo: null,
@@ -481,11 +464,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ updateProgress: progress });
     });
 
-    if (!isDesktopElectron() && !getMobileServerConnection().serverUrl) {
-      set({ initialized: true, mobileConnectOpen: true });
-      return;
-    }
-
     const [
       sources,
       config,
@@ -498,22 +476,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       audioCacheStats,
       nasSecretFlags,
       cloudSyncSecretFlags,
-      mobileServerStatus,
     ] = await Promise.all([
       api().getSources(),
       api().getConfig(),
       api().getAccounts(),
       api().getCustomPlaylists(),
       api().getRemotePlaylists(),
-      api().getAppVersion().catch(() => '1.1.0'),
+      api().getAppVersion().catch(() => '1.2.2'),
       api().getPlayHistory().catch(() => []),
       api().getPlaybackSession().catch(() => null),
       api().getAudioCacheStats().catch(() => null),
       api().getNasServerSecretFlags().catch(() => ({})),
       api().getCloudSyncSecretFlags().catch(() => ({ webdav: false, gist: false })),
-      isDesktopElectron()
-        ? api().getMobileServerStatus().catch(() => null)
-        : Promise.resolve(null),
     ]);
 
     applySkinToDocument(
@@ -552,7 +526,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       nasServers: config.nasServers ?? [],
       nasSecretFlags,
       cloudSyncSecretFlags,
-      mobileServerStatus,
       audioCacheStats,
       muted: config.volume <= 0,
       lastNonZeroVolume: config.volume > 0 ? config.volume : 0.78,
@@ -1229,73 +1202,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setLyricSearchOpen(open) {
     set({ lyricSearchOpen: open });
-  },
-
-  setMobileConnectOpen(open) {
-    set({ mobileConnectOpen: open });
-  },
-
-  async refreshMobileServerStatus() {
-    if (!isDesktopElectron()) return;
-    const mobileServerStatus = await api().getMobileServerStatus().catch(() => null);
-    set({ mobileServerStatus });
-  },
-
-  async startMobileServer(patch) {
-    const mobileServerStatus = await api().startMobileServer(patch);
-    set({ mobileServerStatus });
-    if (mobileServerStatus.running) {
-      get().notify(`手机端服务已启动（端口 ${mobileServerStatus.port}）`, 'success');
-    } else if (mobileServerStatus.error) {
-      get().notify(mobileServerStatus.error, 'error');
-    }
-  },
-
-  async stopMobileServer() {
-    const mobileServerStatus = await api().stopMobileServer();
-    set({ mobileServerStatus });
-    get().notify('手机端伴侣服务已停止', 'info');
-  },
-
-  async rotateMobileServerToken() {
-    const mobileServerStatus = await api().rotateMobileServerToken();
-    set({ mobileServerStatus });
-    get().notify('已重置手机端访问口令，请重新扫码连接', 'success');
-  },
-
-  async reconnectMobileServer() {
-    try {
-      const [sources, config, accounts, customPlaylists, remotePlaylists, playHistory] =
-        await Promise.all([
-          api().getSources(),
-          api().getConfig(),
-          api().getAccounts(),
-          api().getCustomPlaylists(),
-          api().getRemotePlaylists(),
-          api().getPlayHistory().catch(() => []),
-        ]);
-      applySkinToDocument(
-        resolveActiveSkin(config.skinId, config.theme, config.customSkins)
-      );
-      audioEngine.setVolume(config.volume);
-      if (config.audio) audioEngine.setEqConfig(config.audio);
-      set({
-        initialized: true,
-        sources,
-        config,
-        accounts,
-        customPlaylists,
-        remotePlaylists,
-        playHistory,
-        nasServers: config.nasServers ?? [],
-        mobileConnectOpen: false,
-      });
-      void get().refreshDiscover();
-      void get().refreshNasData();
-      get().notify('已成功连接到合声服务端', 'success');
-    } catch (err) {
-      get().notify(err instanceof Error ? err.message : '连接服务端失败', 'error');
-    }
   },
 
   async toggleFavoriteCurrent() {

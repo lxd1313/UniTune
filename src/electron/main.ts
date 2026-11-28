@@ -18,7 +18,6 @@ import { exportTracksToM3u8, parseM3u8ToTracks } from '../shared/m3u8';
 import type {
   AppConfig,
   DesktopLyricConfig,
-  MobileServerConfig,
   NasServerConfig,
   PlaybackSessionState,
   PlaybackSnapshot,
@@ -36,7 +35,6 @@ import {
   openOfficialLoginWindow,
 } from './auth/loginWindow';
 import { AudioProxyServer } from './proxy/audioProxy';
-import { MobileBridgeServer } from './server/mobileServer';
 import { assertSafePublicUrl } from './sources/base';
 import { SourceRegistry } from './sources/registry';
 import { AppStore, DEFAULT_CONFIG } from './storage/appStore';
@@ -162,15 +160,6 @@ async function bootstrapApp(): Promise<void> {
     appStore,
   });
   const cloudSync = new CloudSyncService();
-  const mobileServer = new MobileBridgeServer({
-    appStore,
-    secretStore,
-    audioProxy,
-    registry,
-    cloudSync,
-    distDir: path.resolve(__dirname, '..', 'dist'),
-    appVersion: app.getVersion(),
-  });
 
   const broadcastSnapshot = () => {
     const snapshot: PlaybackSnapshot = {
@@ -498,7 +487,7 @@ async function bootstrapApp(): Promise<void> {
     }
     const forceTimer = setTimeout(() => app.exit(0), 800);
     forceTimer.unref();
-    void Promise.allSettled([mobileServer.stop(), audioProxy.stop()]).finally(() => {
+    void audioProxy.stop().finally(() => {
       clearTimeout(forceTimer);
       app.exit(0);
     });
@@ -656,27 +645,6 @@ async function bootstrapApp(): Promise<void> {
   // 音频缓存管理
   ipcMain.handle('cache:stats', () => audioProxy.getCacheStats());
   ipcMain.handle('cache:clear', () => audioProxy.clearCache());
-
-  // 手机版伴侣 HTTP 服务 IPC
-  ipcMain.handle('mobileServer:status', () => mobileServer.getStatus());
-  ipcMain.handle('mobileServer:start', async (_e, patch?: Partial<MobileServerConfig>) => {
-    const cur = appStore.getConfig().mobileServer ?? DEFAULT_CONFIG.mobileServer!;
-    const next = { ...cur, ...patch, enabled: true };
-    const needRestart =
-      patch !== undefined &&
-      (patch.port !== undefined || patch.allowLan !== undefined);
-    appStore.updateConfig({ mobileServer: next });
-    if (needRestart) {
-      await mobileServer.stop();
-    }
-    return await mobileServer.start();
-  });
-  ipcMain.handle('mobileServer:stop', async () => {
-    const cur = appStore.getConfig().mobileServer ?? DEFAULT_CONFIG.mobileServer!;
-    appStore.updateConfig({ mobileServer: { ...cur, enabled: false } });
-    return await mobileServer.stop();
-  });
-  ipcMain.handle('mobileServer:rotateToken', () => mobileServer.rotateToken());
 
   // NAS 私有曲库 IPC
   ipcMain.handle(
@@ -1129,9 +1097,6 @@ async function bootstrapApp(): Promise<void> {
         void runUpdateCheck(true);
       }, 4500);
     }
-    if (appStore.getConfig().mobileServer?.enabled) {
-      void mobileServer.start();
-    }
     const syncCfg = appStore.getConfig().cloudSync;
     if (syncCfg?.autoSyncOnStartup && syncCfg.provider !== 'none') {
       setTimeout(() => {
@@ -1156,7 +1121,6 @@ async function bootstrapApp(): Promise<void> {
     registry.getLocalAdapter().stopWatching();
     if (trayMenuWindow && !trayMenuWindow.isDestroyed()) trayMenuWindow.destroy();
     if (desktopLyricWindow && !desktopLyricWindow.isDestroyed()) desktopLyricWindow.destroy();
-    void mobileServer.stop();
     void audioProxy.stop();
   });
 

@@ -4,7 +4,6 @@ import {
   ArrowUp,
   ArrowUpCircle,
   Cloud,
-  Copy,
   Database,
   Download,
   ExternalLink,
@@ -14,7 +13,6 @@ import {
   Plus,
   RefreshCw,
   Sliders,
-  Smartphone,
   Sparkles,
   Trash2,
   Type,
@@ -30,7 +28,6 @@ import type {
   ThemeId,
   VisualizerMode,
 } from '@shared/types';
-import { getMobileServerConnection, isDesktopElectron } from '../api/mobileBridge';
 import { useAppStore } from '../store/useAppStore';
 
 const THEME_CARDS: Array<{
@@ -135,11 +132,6 @@ export function SettingsView() {
     clearAudioCache,
     cloudSyncSecretFlags,
     refreshCloudSyncFlags,
-    mobileServerStatus,
-    startMobileServer,
-    stopMobileServer,
-    rotateMobileServerToken,
-    setMobileConnectOpen,
     appVersion,
     updateInfo,
     checkingUpdate,
@@ -155,11 +147,6 @@ export function SettingsView() {
   const [customSearchUrl, setCustomSearchUrl] = useState('');
   const [syncSecretInput, setSyncSecretInput] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
-  const [mobilePortInput, setMobilePortInput] = useState(
-    String(config?.mobileServer?.port ?? 37921)
-  );
-  const desktopMode = isDesktopElectron();
-  const mobileConn = getMobileServerConnection();
 
   if (!config) return null;
 
@@ -915,139 +902,6 @@ export function SettingsView() {
             </div>
           )}
         </div>
-      </section>
-
-      {/* 8.5 手机版连接（iOS / Android 扫码直连） */}
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold flex items-center gap-2">
-          <Smartphone className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-          <span>{desktopMode ? '手机版连接（iOS / Android 扫码直连 & PWA）' : '服务端连接配置'}</span>
-        </h2>
-
-        {desktopMode ? (
-          <div
-            className="p-4 rounded-2xl border space-y-4 text-xs"
-            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="text-sm font-semibold">
-                  {mobileServerStatus?.running
-                    ? `手机服务端运行中（端口 ${mobileServerStatus.port}）`
-                    : '手机端伴侣服务未开启'}
-                </div>
-                <div style={{ color: 'var(--text-secondary)' }}>
-                  开启后可用 iPhone / 安卓手机浏览器扫码直连，并支持「添加到主屏幕」作为 PWA 全屏运行或搭配原生 APK 连接
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="number"
-                  min={1024}
-                  max={65535}
-                  value={mobilePortInput}
-                  onChange={(e) => setMobilePortInput(e.target.value)}
-                  className="w-24 px-2.5 py-1.5 rounded-xl border bg-transparent font-mono outline-none"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                  title="服务监听端口"
-                />
-                {mobileServerStatus?.running ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void rotateMobileServerToken()}
-                      className="px-3 py-1.5 rounded-xl border hover-surface cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      重置口令
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void stopMobileServer()}
-                      className="px-3.5 py-1.5 rounded-xl border text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      停止服务
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const port = Number.parseInt(mobilePortInput, 10) || 37921;
-                      void startMobileServer({ port, allowLan: true });
-                    }}
-                    className="px-4 py-1.5 rounded-xl font-semibold text-white cursor-pointer"
-                    style={{ background: 'var(--accent)' }}
-                  >
-                    开启手机端服务
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {mobileServerStatus?.running && (
-              <div className="flex flex-col sm:flex-row items-start gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                {mobileServerStatus.qrDataUrl && (
-                  <img
-                    src={mobileServerStatus.qrDataUrl}
-                    alt="手机扫码直连二维码"
-                    className="w-36 h-36 rounded-2xl bg-white p-2 shrink-0"
-                  />
-                )}
-                <div className="flex-1 min-w-0 space-y-2">
-                  <div>
-                    访问口令：<code className="px-2 py-0.5 rounded bg-black/25 font-mono">{mobileServerStatus.token}</code>
-                  </div>
-                  <div className="space-y-1.5">
-                    {mobileServerStatus.urls.map((u) => (
-                      <div key={u} className="flex items-center gap-2">
-                        <code className="flex-1 truncate px-2.5 py-1.5 rounded-xl border font-mono" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}>
-                          {u}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(u);
-                            notify('已复制手机配对链接', 'success');
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl border hover-surface flex items-center gap-1 cursor-pointer shrink-0"
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>复制</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div
-            className="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs"
-            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div>
-              <div className="text-sm font-semibold">
-                当前服务端：{mobileConn.serverUrl || '未连接'}
-              </div>
-              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                可切换连接到局域网电脑端或独立 Node 服务端
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMobileConnectOpen(true)}
-              className="px-4 py-2 rounded-xl font-semibold text-white cursor-pointer"
-              style={{ background: 'var(--accent)' }}
-            >
-              切换 / 配置服务端
-            </button>
-          </div>
-        )}
       </section>
 
       {/* 9. 自定义公开音源配置槽 */}

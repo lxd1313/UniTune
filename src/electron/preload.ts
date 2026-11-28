@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppConfig,
-  MobileServerConfig,
   NasServerConfig,
   PlaybackSessionState,
   PlaybackSnapshot,
@@ -187,12 +186,6 @@ const api: UniTuneApi = {
     ipcRenderer.on('update:progress', handler);
     return () => ipcRenderer.removeListener('update:progress', handler);
   },
-
-  getMobileServerStatus: () => ipcRenderer.invoke('mobileServer:status'),
-  startMobileServer: (patch?: Partial<MobileServerConfig>) =>
-    ipcRenderer.invoke('mobileServer:start', patch),
-  stopMobileServer: () => ipcRenderer.invoke('mobileServer:stop'),
-  rotateMobileServerToken: () => ipcRenderer.invoke('mobileServer:rotateToken'),
 };
 
 contextBridge.exposeInMainWorld('unitune', api);

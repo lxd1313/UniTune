@@ -79,12 +79,6 @@ export const DEFAULT_CONFIG: AppConfig = {
     webdavPath: '/UniTune/unitune-sync.json',
     gistId: '',
   },
-  mobileServer: {
-    enabled: false,
-    port: 37921,
-    token: '',
-    allowLan: true,
-  },
   nasServers: [],
   lyricShowTranslation: true,
   lyricOffsets: {},
@@ -186,14 +180,6 @@ function mergeConfig(base: AppConfig, incoming?: Partial<AppConfig>): AppConfig 
       ...(base.cloudSync ?? DEFAULT_CONFIG.cloudSync!),
       ...(incoming.cloudSync ?? {}),
     },
-    mobileServer: {
-      ...(base.mobileServer ?? DEFAULT_CONFIG.mobileServer!),
-      ...(incoming.mobileServer ?? {}),
-      token:
-        incoming.mobileServer?.token ||
-        base.mobileServer?.token ||
-        crypto.randomBytes(8).toString('hex'),
-    },
     nasServers: incoming.nasServers ?? base.nasServers ?? [],
     lyricShowTranslation: incoming.lyricShowTranslation ?? base.lyricShowTranslation ?? true,
     lyricOffsets: {
@@ -227,10 +213,6 @@ export class AppStore {
 
   private load(): void {
     if (!fs.existsSync(this.filePath)) {
-      this.state.config.mobileServer = {
-        ...DEFAULT_CONFIG.mobileServer!,
-        token: crypto.randomBytes(8).toString('hex'),
-      };
       this.save();
       return;
     }
@@ -239,12 +221,6 @@ export class AppStore {
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedShape>;
       const merged = mergeConfig(DEFAULT_CONFIG, parsed.config);
-      if (!merged.mobileServer?.token) {
-        merged.mobileServer = {
-          ...(merged.mobileServer ?? DEFAULT_CONFIG.mobileServer!),
-          token: crypto.randomBytes(8).toString('hex'),
-        };
-      }
       this.state = {
         version: 2,
         config: merged,

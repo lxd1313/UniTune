@@ -1,23 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { initPlatformBridge, isDesktopElectron } from './api/mobileBridge';
 import App from './App';
 import { DesktopLyricApp } from './components/DesktopLyricApp';
 import { TrayMenuApp } from './components/TrayMenuApp';
 import './index.css';
-
-initPlatformBridge();
-
-if (
-  !isDesktopElectron() &&
-  typeof navigator !== 'undefined' &&
-  'serviceWorker' in navigator &&
-  (window.location.protocol === 'http:' || window.location.protocol === 'https:')
-) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
-}
 
 const hash = window.location.hash;
 
