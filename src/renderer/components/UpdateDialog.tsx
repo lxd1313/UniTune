@@ -125,6 +125,19 @@ export function UpdateDialog() {
           )}
         </div>
 
+        {!downloadingUpdate && updateProgress?.status === 'error' && (
+          <div
+            className="p-3 rounded-xl border text-xs"
+            style={{
+              background: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--status-warning-text)',
+            }}
+          >
+            下载失败：{updateProgress.errorMessage || '网络连接中断，可重试或点击“前往 GitHub Release”手动下载'}
+          </div>
+        )}
+
         {(downloadingUpdate || updateProgress?.status === 'done') && updateProgress && (
           <div
             className="p-3.5 rounded-2xl border space-y-2"

@@ -275,6 +275,7 @@ export interface UpdateDownloadProgress {
   totalBytes: number;
   bytesPerSecond?: number;
   assetName?: string;
+  errorMessage?: string;
   status: 'downloading' | 'done' | 'error';
 }
 

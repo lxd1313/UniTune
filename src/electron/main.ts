@@ -8,6 +8,7 @@ import {
   globalShortcut,
   ipcMain,
   nativeImage,
+  net,
   Notification,
   safeStorage,
   screen,
@@ -856,7 +857,10 @@ async function bootstrapApp(): Promise<void> {
   ipcMain.handle('app:version', () => app.getVersion());
 
   const runUpdateCheck = async (pushSystemNotice: boolean): Promise<UpdateCheckResult> => {
-    const result = await checkGithubUpdates(app.getVersion());
+    const result = await checkGithubUpdates(
+      app.getVersion(),
+      net.fetch as unknown as typeof fetch
+    );
     if (result.status === 'update-available') {
       latestSnapshot = {
         ...latestSnapshot,
@@ -905,7 +909,8 @@ async function bootstrapApp(): Promise<void> {
         transferredBytes: number,
         totalBytes: number,
         status: 'downloading' | 'done' | 'error',
-        bytesPerSecond = 0
+        bytesPerSecond = 0,
+        errorMessage?: string
       ) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('update:progress', {
@@ -914,6 +919,7 @@ async function bootstrapApp(): Promise<void> {
             totalBytes,
             bytesPerSecond,
             assetName: safeName,
+            errorMessage,
             status,
           });
         }
@@ -933,14 +939,15 @@ async function bootstrapApp(): Promise<void> {
         sendProgress(0, 0, initialTotal, 'downloading', 0);
         resetIdleTimer();
 
-        const res = await fetch(downloadUrl, {
+        const res = await net.fetch(downloadUrl, {
           headers: { 'User-Agent': 'UniTune-Updater/1.0' },
           redirect: 'follow',
           signal: controller.signal,
         });
         if (!res.ok || !res.body) {
-          sendProgress(0, 0, initialTotal, 'error', 0);
-          return { ok: false, error: `下载失败 (HTTP ${res.status})` };
+          const msg = `下载失败 (HTTP ${res.status})`;
+          sendProgress(0, 0, initialTotal, 'error', 0, msg);
+          return { ok: false, error: msg };
         }
 
         const headerLen = Number.parseInt(res.headers.get('content-length') || '0', 10) || 0;
@@ -997,10 +1004,11 @@ async function bootstrapApp(): Promise<void> {
         } catch {
           // 忽略清理临时文件失败
         }
-        sendProgress(0, 0, 0, 'error', 0);
+        const msg = err instanceof Error ? err.message : '下载更新文件失败';
+        sendProgress(0, 0, 0, 'error', 0, msg);
         return {
           ok: false,
-          error: err instanceof Error ? err.message : '下载更新文件失败',
+          error: msg,
         };
       }
     }
