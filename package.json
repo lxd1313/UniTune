@@ -1,6 +1,6 @@
 {
   "name": "unitune-music-player",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "合声 (UniTune) — 跨平台桌面音乐播放器，聚合 QQ 音乐、网易云音乐及公开免费音源，保留登录态与多主题动效",
   "author": "lxd1313",
   "license": "MIT",
@@ -35,10 +35,17 @@
     "test": "vitest run",
     "icon": "node scripts/generate-icon.mjs",
     "pack": "node scripts/generate-icon.mjs && vite build && node scripts/build-electron.mjs && electron-builder --win --dir",
+    "pack:nsis": "node scripts/generate-icon.mjs && vite build && node scripts/build-electron.mjs && electron-builder --win nsis",
+    "pack:mac": "node scripts/generate-icon.mjs && vite build && node scripts/build-electron.mjs && electron-builder --mac",
+    "pack:linux": "node scripts/generate-icon.mjs && vite build && node scripts/build-electron.mjs && electron-builder --linux",
+    "server": "node scripts/build-electron.mjs && node dist-electron/server.mjs",
+    "mobile:sync": "npm run build:web && npx cap sync",
+    "mobile:android:apk": "npm run build:web && npx cap sync android && cmd /c \"cd android && gradlew.bat assembleDebug\"",
     "shortcut": "powershell -ExecutionPolicy Bypass -File scripts/create-desktop-shortcut.ps1",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "^8.6.3",
     "@neteasecloudmusicapienhanced/api": "^4.41.1",
     "lucide-react": "^0.511.0",
     "music-metadata": "^11.0.0",
@@ -48,6 +55,9 @@
     "zustand": "^5.0.5"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.2",

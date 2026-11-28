@@ -17,10 +17,13 @@ export function UpdateDialog() {
     updateInfo,
     checkingUpdate,
     downloadingUpdate,
+    updateProgress,
+    downloadedUpdatePath,
     updateModalOpen,
     setUpdateModalOpen,
     checkForUpdates,
     downloadUpdate,
+    installUpdate,
     openReleasePage,
   } = useAppStore();
 
@@ -115,6 +118,21 @@ export function UpdateDialog() {
           )}
         </div>
 
+        {downloadingUpdate && updateProgress && (
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              <span>正在下载更新包...</span>
+              <span className="font-mono">{updateProgress.percent}%</span>
+            </div>
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-panel)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{ width: `${updateProgress.percent}%`, background: 'var(--accent)' }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
@@ -127,17 +145,30 @@ export function UpdateDialog() {
             <span>重新检查</span>
           </button>
 
-          {isAvailable && updateInfo.downloadUrl && (
+          {downloadedUpdatePath ? (
             <button
               type="button"
-              onClick={() => void downloadUpdate()}
-              disabled={downloadingUpdate}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              onClick={() => void installUpdate()}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
               style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-2))' }}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{downloadingUpdate ? '正在下载...' : '一键下载新版'}</span>
+              <span>立即安装并重启</span>
             </button>
+          ) : (
+            isAvailable &&
+            updateInfo.downloadUrl && (
+              <button
+                type="button"
+                onClick={() => void downloadUpdate()}
+                disabled={downloadingUpdate}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-2))' }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadingUpdate ? '正在下载...' : '一键下载新版'}</span>
+              </button>
+            )
           )}
 
           <button

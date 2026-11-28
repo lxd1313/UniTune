@@ -36,4 +36,15 @@ await esbuild.build({
   sourcemap: withSourcemap,
 });
 
-console.log('Electron 主进程与预加载脚本编译完成 -> dist-electron/');
+await esbuild.build({
+  entryPoints: ['src/server/standalone.ts'],
+  outfile: 'dist-electron/server.mjs',
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  packages: 'external',
+  sourcemap: withSourcemap,
+});
+
+console.log('Electron 主进程、预加载脚本与独立手机服务端编译完成 -> dist-electron/');

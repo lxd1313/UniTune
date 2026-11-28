@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Clock,
   Disc3,
   ListMusic,
   Maximize2,
@@ -10,6 +11,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sliders,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -27,6 +29,8 @@ export function PlayerBar() {
     muted,
     qualityLabel,
     config,
+    sleepTimerMode,
+    sleepTimerRemainingSec,
     togglePlay,
     playNext,
     playPrev,
@@ -36,6 +40,8 @@ export function PlayerBar() {
     cyclePlaybackRate,
     cyclePlayMode,
     setNowPlayingOpen,
+    setEqModalOpen,
+    setSleepTimerOpen,
     queueOpen,
     setQueueOpen,
   } = useAppStore();
@@ -47,7 +53,7 @@ export function PlayerBar() {
 
   return (
     <footer
-      className="h-20 px-4 border-t flex items-center justify-between gap-6 backdrop-blur-xl shrink-0"
+      className="hidden md:flex h-20 px-4 border-t items-center justify-between gap-6 backdrop-blur-xl shrink-0"
       style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-player)' }}
     >
       {/* 左侧封面与曲目信息 */}
@@ -174,8 +180,8 @@ export function PlayerBar() {
         </div>
       </div>
 
-      {/* 右侧倍速、音量与队列 */}
-      <div className="w-64 flex items-center justify-end gap-2.5">
+      {/* 右侧倍速、EQ、睡眠定时、桌面歌词、音量与队列 */}
+      <div className="flex items-center justify-end gap-2 shrink-0">
         <button
           type="button"
           onClick={cyclePlaybackRate}
@@ -190,7 +196,51 @@ export function PlayerBar() {
           {playbackRate}x
         </button>
 
-        <div className="flex items-center gap-1.5 w-28">
+        <button
+          type="button"
+          onClick={() => setEqModalOpen(true)}
+          className="p-2 rounded-xl border transition cursor-pointer"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: config?.audio?.enabled ? 'var(--accent-soft)' : 'transparent',
+            color: config?.audio?.enabled ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+          title="10 段音效均衡器 (EQ)"
+        >
+          <Sliders className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSleepTimerOpen(true)}
+          className="px-2 py-1.5 rounded-xl border transition cursor-pointer flex items-center gap-1 text-[11px]"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: sleepTimerMode !== 'off' ? 'var(--accent-soft)' : 'transparent',
+            color: sleepTimerMode !== 'off' ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+          title="睡眠定时"
+        >
+          <Clock className="w-3.5 h-3.5" />
+          {sleepTimerMode === 'countdown' && sleepTimerRemainingSec !== null && (
+            <span className="font-mono">{Math.ceil(sleepTimerRemainingSec / 60)}m</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void window.unitune.sendTrayCommand({ type: 'toggle-desktop-lyric' })}
+          className="px-2 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+          title="显示 / 隐藏桌面歌词"
+        >
+          词
+        </button>
+
+        <div className="flex items-center gap-1.5 w-24">
           <button
             type="button"
             onClick={() => void toggleMute()}

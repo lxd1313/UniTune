@@ -47,9 +47,51 @@ export class LocalSource implements MusicSourceAdapter {
 
   private readonly ctx: SourceContext;
   private cachedTracks: Track[] = [];
+  private watchers: fs.FSWatcher[] = [];
+  private watchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: SourceContext) {
     this.ctx = ctx;
+  }
+
+  startWatching(onChanged: () => void): void {
+    this.stopWatching();
+    const folders = this.ctx.appStore.getConfig().localFolders;
+    const trigger = () => {
+      if (this.watchDebounceTimer) clearTimeout(this.watchDebounceTimer);
+      this.watchDebounceTimer = setTimeout(() => {
+        onChanged();
+      }, 1200);
+    };
+    for (const folder of folders) {
+      if (!fs.existsSync(folder)) continue;
+      try {
+        const w = fs.watch(folder, { recursive: true }, trigger);
+        this.watchers.push(w);
+      } catch {
+        try {
+          const w = fs.watch(folder, trigger);
+          this.watchers.push(w);
+        } catch {
+          // 忽略不可监听目录
+        }
+      }
+    }
+  }
+
+  stopWatching(): void {
+    if (this.watchDebounceTimer) {
+      clearTimeout(this.watchDebounceTimer);
+      this.watchDebounceTimer = null;
+    }
+    for (const w of this.watchers) {
+      try {
+        w.close();
+      } catch {
+        // 忽略关闭异常
+      }
+    }
+    this.watchers = [];
   }
 
   async scanAll(): Promise<Track[]> {
@@ -92,8 +134,13 @@ export class LocalSource implements MusicSourceAdapter {
         // 读取标签失败时保留文件名回退
       }
 
+      const uid = makeTrackUid('local', filePath);
+      if (!coverUrl) {
+        coverUrl = this.ctx.appStore.getLocalEnrichment(uid)?.coverUrl;
+      }
+
       tracks.push({
-        uid: makeTrackUid('local', filePath),
+        uid,
         source: 'local',
         sourceTrackId: filePath,
         filePath,

@@ -7,6 +7,8 @@ interface LyricRollProps {
   currentTime: number;
   onSeek: (sec: number) => void;
   variant?: 'amll' | 'compact' | 'focus';
+  offsetSec?: number;
+  showTranslation?: boolean;
 }
 
 export function LyricRoll({
@@ -14,13 +16,15 @@ export function LyricRoll({
   currentTime,
   onSeek,
   variant = 'amll',
+  offsetSec = 0,
+  showTranslation = true,
 }: LyricRollProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const activeIdx = useMemo(
-    () => findActiveLyricIndex(lines, currentTime),
-    [lines, currentTime]
+    () => findActiveLyricIndex(lines, currentTime, offsetSec),
+    [lines, currentTime, offsetSec]
   );
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export function LyricRoll({
     return (
       <div className="h-full flex flex-col items-center justify-center text-white/60 text-sm gap-2">
         <div className="text-base font-medium text-white/80">纯音乐或暂无滚动歌词</div>
-        <div>享受此刻旋律与实时音频律动</div>
+        <div>享受此刻旋律与实时音频律动（可点击顶部「搜词」手动匹配）</div>
       </div>
     );
   }
@@ -59,7 +63,7 @@ export function LyricRoll({
               itemRefs.current[idx] = el;
             }}
             type="button"
-            onClick={() => onSeek(line.timeSec)}
+            onClick={() => onSeek(Math.max(0, line.timeSec - offsetSec))}
             className={`w-full block transition-all duration-300 cursor-pointer ${
               variant === 'focus' ? 'text-center' : 'text-left'
             }`}
@@ -82,7 +86,7 @@ export function LyricRoll({
             >
               {line.text}
             </div>
-            {line.translation && (
+            {showTranslation && line.translation && (
               <div className="text-sm text-white/65 mt-1">{line.translation}</div>
             )}
           </button>

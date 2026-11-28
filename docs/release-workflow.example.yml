@@ -1,5 +1,5 @@
-# 可选模板：如需在 GitHub 云端自动构建 Windows 绿色包并上传到 Release，
-# 可在网页端或拥有 `workflow` 权限的 Token 下将本文件放到 `.github/workflows/release.yml`。
+# 跨平台自动化构建与 Release 发布工作流模板
+# 如需启用云端自动构建 Windows / macOS / Linux 安装包，请将本文件复制到 `.github/workflows/release.yml`。
 name: Build and Release UniTune
 
 on:
@@ -11,8 +11,8 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  test-and-typecheck:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,10 +22,31 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run pack
-      - name: Zip unpacked app
-        shell: pwsh
-        run: Compress-Archive -Path "release/win-unpacked/*" -DestinationPath "release/UniTune-win-x64.zip" -Force
+
+  build-release:
+    needs: test-and-typecheck
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            cmd: npm run pack:nsis
+            files: release/*Setup*.exe
+          - os: macos-latest
+            cmd: npm run pack:mac
+            files: release/*.dmg
+          - os: ubuntu-latest
+            cmd: npm run pack:linux
+            files: release/*.AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: ${{ matrix.cmd }}
       - uses: softprops/action-gh-release@v2
         with:
-          files: release/UniTune-win-x64.zip
+          files: ${{ matrix.files }}

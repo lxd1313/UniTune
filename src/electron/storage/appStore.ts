@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_EQ_CONFIG } from '../../shared/eqPresets';
 import type {
   AppConfig,
   BackupPayload,
+  PlaybackSessionState,
+  PlayHistoryItem,
   Playlist,
   SourceId,
   Track,
@@ -28,6 +31,7 @@ export const DEFAULT_CONFIG: AppConfig = {
       audius: true,
       radio: true,
       local: true,
+      nas: true,
       custom: true,
     },
     sourcePriority: [
@@ -39,12 +43,53 @@ export const DEFAULT_CONFIG: AppConfig = {
       'audius',
       'radio',
       'local',
+      'nas',
       'custom',
     ],
     autoFallback: true,
     preferredQuality: 'high',
   },
   customSources: [],
+  audio: { ...DEFAULT_EQ_CONFIG },
+  desktopLyric: {
+    fontSize: 28,
+    colorStart: '#6ee7b7',
+    colorEnd: '#a78bfa',
+    opacity: 0.92,
+    showTranslation: true,
+  },
+  shortcuts: {
+    playPause: 'CommandOrControl+Alt+Space',
+    next: 'CommandOrControl+Alt+Right',
+    prev: 'CommandOrControl+Alt+Left',
+    bossKey: 'CommandOrControl+Alt+H',
+    toggleDesktopLyric: 'CommandOrControl+Alt+L',
+  },
+  closeAction: 'tray',
+  autoLaunch: false,
+  cache: {
+    enabled: true,
+    maxSizeMb: 512,
+  },
+  cloudSync: {
+    provider: 'none',
+    autoSyncOnStartup: false,
+    webdavUrl: '',
+    webdavUsername: '',
+    webdavPath: '/UniTune/unitune-sync.json',
+    gistId: '',
+  },
+  mobileServer: {
+    enabled: false,
+    port: 37921,
+    token: '',
+    allowLan: true,
+  },
+  nasServers: [],
+  lyricShowTranslation: true,
+  lyricOffsets: {},
+  searchHistory: [],
+  searchDeduplicate: false,
 };
 
 interface PersistedShape {
@@ -52,6 +97,9 @@ interface PersistedShape {
   config: AppConfig;
   customPlaylists: Playlist[];
   remotePlaylistsCache: Partial<Record<SourceId, Playlist[]>>;
+  playHistory: PlayHistoryItem[];
+  playbackSession?: PlaybackSessionState;
+  localEnrichments?: Record<string, { coverUrl?: string }>;
 }
 
 function createDefaultPlaylists(): Playlist[] {
@@ -71,6 +119,25 @@ function createDefaultPlaylists(): Playlist[] {
   ];
 }
 
+function mergeSourcePriority(basePriority: SourceId[], incoming?: SourceId[]): SourceId[] {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    return [...basePriority];
+  }
+  const validSet = new Set(basePriority);
+  const result: SourceId[] = [];
+  for (const id of incoming) {
+    if (validSet.has(id) && !result.includes(id)) {
+      result.push(id);
+    }
+  }
+  for (const id of basePriority) {
+    if (!result.includes(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
+
 function mergeConfig(base: AppConfig, incoming?: Partial<AppConfig>): AppConfig {
   if (!incoming) return structuredClone(base);
   return {
@@ -88,14 +155,58 @@ function mergeConfig(base: AppConfig, incoming?: Partial<AppConfig>): AppConfig 
         ...base.sourceSettings.enabledSources,
         ...(incoming.sourceSettings?.enabledSources ?? {}),
       },
-      sourcePriority:
-        incoming.sourceSettings?.sourcePriority ?? base.sourceSettings.sourcePriority,
+      sourcePriority: mergeSourcePriority(
+        base.sourceSettings.sourcePriority,
+        incoming.sourceSettings?.sourcePriority
+      ),
     },
+    audio: {
+      ...(base.audio ?? DEFAULT_EQ_CONFIG),
+      ...(incoming.audio ?? {}),
+      bands:
+        Array.isArray(incoming.audio?.bands) && incoming.audio.bands.length === 10
+          ? [...incoming.audio.bands]
+          : [...(base.audio?.bands ?? DEFAULT_EQ_CONFIG.bands)],
+    },
+    desktopLyric: {
+      ...(base.desktopLyric ?? DEFAULT_CONFIG.desktopLyric!),
+      ...(incoming.desktopLyric ?? {}),
+    },
+    shortcuts: {
+      ...(base.shortcuts ?? DEFAULT_CONFIG.shortcuts!),
+      ...(incoming.shortcuts ?? {}),
+    },
+    closeAction: incoming.closeAction ?? base.closeAction ?? 'tray',
+    autoLaunch: incoming.autoLaunch ?? base.autoLaunch ?? false,
+    cache: {
+      ...(base.cache ?? DEFAULT_CONFIG.cache!),
+      ...(incoming.cache ?? {}),
+    },
+    cloudSync: {
+      ...(base.cloudSync ?? DEFAULT_CONFIG.cloudSync!),
+      ...(incoming.cloudSync ?? {}),
+    },
+    mobileServer: {
+      ...(base.mobileServer ?? DEFAULT_CONFIG.mobileServer!),
+      ...(incoming.mobileServer ?? {}),
+      token:
+        incoming.mobileServer?.token ||
+        base.mobileServer?.token ||
+        crypto.randomBytes(8).toString('hex'),
+    },
+    nasServers: incoming.nasServers ?? base.nasServers ?? [],
+    lyricShowTranslation: incoming.lyricShowTranslation ?? base.lyricShowTranslation ?? true,
+    lyricOffsets: {
+      ...(base.lyricOffsets ?? {}),
+      ...(incoming.lyricOffsets ?? {}),
+    },
+    searchHistory: incoming.searchHistory ?? base.searchHistory ?? [],
+    searchDeduplicate: incoming.searchDeduplicate ?? base.searchDeduplicate ?? false,
   };
 }
 
 /**
- * 持久化跨平台混合歌单、同步歌单缓存及主题/音源配置
+ * 持久化跨平台混合歌单、同步歌单缓存、听歌历史、断点续播及全部应用配置
  */
 export class AppStore {
   private readonly filePath: string;
@@ -104,16 +215,22 @@ export class AppStore {
   constructor(userDataDir: string) {
     this.filePath = path.join(userDataDir, 'store.json');
     this.state = {
-      version: 1,
+      version: 2,
       config: structuredClone(DEFAULT_CONFIG),
       customPlaylists: createDefaultPlaylists(),
       remotePlaylistsCache: {},
+      playHistory: [],
+      localEnrichments: {},
     };
     this.load();
   }
 
   private load(): void {
     if (!fs.existsSync(this.filePath)) {
+      this.state.config.mobileServer = {
+        ...DEFAULT_CONFIG.mobileServer!,
+        token: crypto.randomBytes(8).toString('hex'),
+      };
       this.save();
       return;
     }
@@ -121,14 +238,24 @@ export class AppStore {
     try {
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedShape>;
+      const merged = mergeConfig(DEFAULT_CONFIG, parsed.config);
+      if (!merged.mobileServer?.token) {
+        merged.mobileServer = {
+          ...(merged.mobileServer ?? DEFAULT_CONFIG.mobileServer!),
+          token: crypto.randomBytes(8).toString('hex'),
+        };
+      }
       this.state = {
-        version: 1,
-        config: mergeConfig(DEFAULT_CONFIG, parsed.config),
+        version: 2,
+        config: merged,
         customPlaylists:
           Array.isArray(parsed.customPlaylists) && parsed.customPlaylists.length > 0
             ? parsed.customPlaylists
             : createDefaultPlaylists(),
         remotePlaylistsCache: parsed.remotePlaylistsCache ?? {},
+        playHistory: Array.isArray(parsed.playHistory) ? parsed.playHistory : [],
+        playbackSession: parsed.playbackSession,
+        localEnrichments: parsed.localEnrichments ?? {},
       };
     } catch {
       try {
@@ -185,6 +312,26 @@ export class AppStore {
     this.save();
   }
 
+  updateCustomPlaylist(
+    uid: string,
+    patch: { name?: string; description?: string; coverUrl?: string }
+  ): Playlist {
+    const playlist = this.state.customPlaylists.find((p) => p.uid === uid);
+    if (!playlist) throw new Error('歌单不存在');
+    if (typeof patch.name === 'string' && patch.name.trim()) {
+      playlist.name = patch.name.trim();
+    }
+    if (typeof patch.description === 'string') {
+      playlist.description = patch.description.trim();
+    }
+    if (typeof patch.coverUrl === 'string') {
+      playlist.coverUrl = patch.coverUrl.trim() || playlist.tracks?.[0]?.coverUrl;
+    }
+    playlist.updatedAt = Date.now();
+    this.save();
+    return structuredClone(playlist);
+  }
+
   addTrackToCustomPlaylist(playlistUid: string, track: Track): Playlist {
     const playlist = this.state.customPlaylists.find((p) => p.uid === playlistUid);
     if (!playlist) throw new Error('歌单不存在');
@@ -228,6 +375,58 @@ export class AppStore {
     return structuredClone(playlist);
   }
 
+  reorderCustomPlaylistTracks(
+    playlistUid: string,
+    fromIndex: number,
+    toIndex: number
+  ): Playlist {
+    const playlist = this.state.customPlaylists.find((p) => p.uid === playlistUid);
+    if (!playlist) throw new Error('歌单不存在');
+    const tracks = [...(playlist.tracks ?? [])];
+    if (
+      fromIndex < 0 ||
+      fromIndex >= tracks.length ||
+      toIndex < 0 ||
+      toIndex >= tracks.length ||
+      fromIndex === toIndex
+    ) {
+      return structuredClone(playlist);
+    }
+    const [moved] = tracks.splice(fromIndex, 1);
+    tracks.splice(toIndex, 0, moved);
+    playlist.tracks = tracks;
+    playlist.coverUrl = tracks[0]?.coverUrl ?? playlist.coverUrl;
+    playlist.updatedAt = Date.now();
+    this.save();
+    return structuredClone(playlist);
+  }
+
+  deduplicateCustomPlaylist(
+    playlistUid: string
+  ): { playlist: Playlist; removedCount: number } {
+    const playlist = this.state.customPlaylists.find((p) => p.uid === playlistUid);
+    if (!playlist) throw new Error('歌单不存在');
+    const tracks = playlist.tracks ?? [];
+    const seen = new Set<string>();
+    const deduped: Track[] = [];
+    for (const t of tracks) {
+      const key = `${t.title.trim().toLowerCase()}::${(t.artists[0] ?? '').trim().toLowerCase()}`;
+      if (seen.has(t.uid) || seen.has(key)) continue;
+      seen.add(t.uid);
+      seen.add(key);
+      deduped.push(t);
+    }
+    const removedCount = tracks.length - deduped.length;
+    if (removedCount > 0) {
+      playlist.tracks = deduped;
+      playlist.trackCount = deduped.length;
+      playlist.coverUrl = deduped[0]?.coverUrl ?? playlist.coverUrl;
+      playlist.updatedAt = Date.now();
+      this.save();
+    }
+    return { playlist: structuredClone(playlist), removedCount };
+  }
+
   getRemotePlaylistsCache(source?: SourceId): Playlist[] {
     if (source) {
       return structuredClone(this.state.remotePlaylistsCache[source] ?? []);
@@ -249,12 +448,98 @@ export class AppStore {
     this.save();
   }
 
+  getPlayHistory(): PlayHistoryItem[] {
+    return structuredClone(this.state.playHistory);
+  }
+
+  recordPlayHistory(track: Track, listenedSec = 0): PlayHistoryItem[] {
+    const now = Date.now();
+    const idx = this.state.playHistory.findIndex((item) => item.track.uid === track.uid);
+    const incCount = listenedSec > 0 ? 0 : 1;
+    if (idx >= 0) {
+      const existing = this.state.playHistory[idx];
+      const updated: PlayHistoryItem = {
+        track: structuredClone(track),
+        playedAt: now,
+        playCount: existing.playCount + (incCount || (existing.playCount === 0 ? 1 : 0)),
+        totalListenedSec: existing.totalListenedSec + Math.max(0, Math.round(listenedSec)),
+      };
+      this.state.playHistory.splice(idx, 1);
+      this.state.playHistory.unshift(updated);
+    } else {
+      this.state.playHistory.unshift({
+        track: structuredClone(track),
+        playedAt: now,
+        playCount: 1,
+        totalListenedSec: Math.max(0, Math.round(listenedSec)),
+      });
+    }
+    if (this.state.playHistory.length > 500) {
+      this.state.playHistory = this.state.playHistory.slice(0, 500);
+    }
+    this.save();
+    return this.getPlayHistory();
+  }
+
+  clearPlayHistory(): void {
+    this.state.playHistory = [];
+    this.save();
+  }
+
+  getPlaybackSession(): PlaybackSessionState | null {
+    return this.state.playbackSession
+      ? structuredClone(this.state.playbackSession)
+      : null;
+  }
+
+  savePlaybackSession(session: PlaybackSessionState): void {
+    this.state.playbackSession = {
+      queue: structuredClone(session.queue.slice(0, 200)),
+      currentIndex: session.currentIndex,
+      currentTimeSec: Math.max(0, session.currentTimeSec),
+      updatedAt: session.updatedAt || Date.now(),
+    };
+    this.save();
+  }
+
+  addSearchHistory(query: string): string[] {
+    const clean = query.trim();
+    const list = this.state.config.searchHistory ?? [];
+    if (!clean) return [...list];
+    const next = [clean, ...list.filter((item) => item !== clean)].slice(0, 12);
+    this.state.config.searchHistory = next;
+    this.save();
+    return [...next];
+  }
+
+  clearSearchHistory(): string[] {
+    this.state.config.searchHistory = [];
+    this.save();
+    return [];
+  }
+
+  getLocalEnrichment(trackUid: string): { coverUrl?: string } | undefined {
+    return this.state.localEnrichments?.[trackUid];
+  }
+
+  setLocalEnrichment(trackUid: string, patch: { coverUrl?: string }): void {
+    if (!this.state.localEnrichments) {
+      this.state.localEnrichments = {};
+    }
+    this.state.localEnrichments[trackUid] = {
+      ...this.state.localEnrichments[trackUid],
+      ...patch,
+    };
+    this.save();
+  }
+
   exportBackup(): string {
     const payload: BackupPayload = {
-      version: 1,
+      version: 2,
       exportedAt: Date.now(),
       config: this.getConfig(),
       customPlaylists: this.getCustomPlaylists(),
+      playHistory: this.getPlayHistory(),
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -268,6 +553,9 @@ export class AppStore {
       }
       if (Array.isArray(parsed.customPlaylists)) {
         this.state.customPlaylists = parsed.customPlaylists;
+      }
+      if (Array.isArray(parsed.playHistory)) {
+        this.state.playHistory = parsed.playHistory.slice(0, 500);
       }
       this.save();
       return true;

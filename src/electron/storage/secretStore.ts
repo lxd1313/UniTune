@@ -20,15 +20,17 @@ export interface StoredCredential {
 interface SecretFileShape {
   version: number;
   entries: Partial<Record<SourceId, string>>;
+  kv?: Record<string, string>;
 }
 
 /**
- * 加密存储各音乐平台的登录态凭证，只把系统加密后的 base64 密文写入磁盘
+ * 加密存储各音乐平台的登录态凭证与私有服务密钥，只把系统加密后的 base64 密文写入磁盘
  */
 export class SecretStore {
   private readonly filePath: string;
   private readonly encryptor: Encryptor;
   private cache: Partial<Record<SourceId, StoredCredential>> = {};
+  private kvCache: Record<string, string> = {};
 
   constructor(userDataDir: string, encryptor: Encryptor) {
     this.filePath = path.join(userDataDir, 'secrets.enc.json');
@@ -43,22 +45,35 @@ export class SecretStore {
     try {
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed = JSON.parse(raw) as SecretFileShape;
-      if (!parsed?.entries) return;
-
-      for (const [source, b64] of Object.entries(parsed.entries)) {
-        if (!b64) continue;
-        try {
-          const decrypted = this.encryptor.decryptString(Buffer.from(b64, 'base64'));
-          const cred = JSON.parse(decrypted) as StoredCredential;
-          if (cred && typeof cred.cookie === 'string') {
-            this.cache[source as SourceId] = cred;
+      if (parsed?.entries) {
+        for (const [source, b64] of Object.entries(parsed.entries)) {
+          if (!b64) continue;
+          try {
+            const decrypted = this.encryptor.decryptString(Buffer.from(b64, 'base64'));
+            const cred = JSON.parse(decrypted) as StoredCredential;
+            if (cred && typeof cred.cookie === 'string') {
+              this.cache[source as SourceId] = cred;
+            }
+          } catch {
+            // 单条损坏或更换系统密钥时忽略该条目，避免阻塞应用启动
           }
-        } catch {
-          // 单条损坏或更换系统密钥时忽略该条目，避免阻塞应用启动
+        }
+      }
+
+      if (parsed?.kv && typeof parsed.kv === 'object') {
+        for (const [k, b64] of Object.entries(parsed.kv)) {
+          if (!b64) continue;
+          try {
+            const decrypted = this.encryptor.decryptString(Buffer.from(b64, 'base64'));
+            this.kvCache[k] = decrypted;
+          } catch {
+            // 忽略损坏的 KV 条目
+          }
         }
       }
     } catch {
       this.cache = {};
+      this.kvCache = {};
     }
   }
 
@@ -75,7 +90,14 @@ export class SecretStore {
       entries[source as SourceId] = cipher.toString('base64');
     }
 
-    const payload: SecretFileShape = { version: 1, entries };
+    const kv: Record<string, string> = {};
+    for (const [key, val] of Object.entries(this.kvCache)) {
+      if (!val) continue;
+      const cipher = this.encryptor.encryptString(val);
+      kv[key] = cipher.toString('base64');
+    }
+
+    const payload: SecretFileShape = { version: 2, entries, kv };
     const tmpPath = `${this.filePath}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.filePath);
@@ -93,5 +115,27 @@ export class SecretStore {
   delete(source: SourceId): void {
     delete this.cache[source];
     this.flush();
+  }
+
+  getSecret(key: string): string | undefined {
+    return this.kvCache[key];
+  }
+
+  setSecret(key: string, value: string): void {
+    if (!value) {
+      delete this.kvCache[key];
+    } else {
+      this.kvCache[key] = value;
+    }
+    this.flush();
+  }
+
+  deleteSecret(key: string): void {
+    delete this.kvCache[key];
+    this.flush();
+  }
+
+  hasSecret(key: string): boolean {
+    return Boolean(this.kvCache[key]);
   }
 }

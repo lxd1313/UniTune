@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import type { AudioCacheStats, CacheConfig } from '../../shared/types';
 
 export type ProxyTarget =
   | {
@@ -11,12 +12,25 @@ export type ProxyTarget =
       url: string;
       headers?: Record<string, string>;
       mimeType?: string;
+      cacheKey?: string;
     }
   | {
       type: 'file';
       filePath: string;
       mimeType?: string;
     };
+
+export interface AudioProxyOptions {
+  cacheDir?: string;
+  getCacheConfig?: () => CacheConfig;
+  minCacheBytes?: number;
+}
+
+interface CacheMeta {
+  mimeType: string;
+  size: number;
+  lastAccessAt: number;
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   '.mp3': 'audio/mpeg',
@@ -30,6 +44,7 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 const MAX_TOKENS = 500;
+const DEFAULT_MIN_CACHE_BYTES = 65_536;
 
 function applyCorsHeaders(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -47,14 +62,28 @@ function guessMime(filePath: string, fallback?: string): string {
   return MIME_BY_EXT[ext] ?? 'application/octet-stream';
 }
 
+function hashCacheKey(cacheKey: string): string {
+  return crypto.createHash('sha1').update(cacheKey).digest('hex');
+}
+
 /**
- * 本地 HTTP 流式音频代理，解决平台 Referer/Cookie 防盗链、Range 拖动与 Web Audio CORS 限制
+ * 本地 HTTP 流式音频代理，解决平台 Referer/Cookie 防盗链、Range 拖动、Web Audio CORS 限制与边听边存离线缓存
  */
 export class AudioProxyServer {
   private server: http.Server | null = null;
   private port = 0;
   private readonly registry = new Map<string, ProxyTarget>();
   private readonly coverDir = path.join(os.tmpdir(), 'unitune-covers');
+  private readonly cacheDir?: string;
+  private readonly getCacheConfig: () => CacheConfig;
+  private readonly minCacheBytes: number;
+
+  constructor(options?: AudioProxyOptions) {
+    this.cacheDir = options?.cacheDir;
+    this.getCacheConfig =
+      options?.getCacheConfig ?? (() => ({ enabled: false, maxSizeMb: 512 }));
+    this.minCacheBytes = options?.minCacheBytes ?? DEFAULT_MIN_CACHE_BYTES;
+  }
 
   async start(): Promise<number> {
     if (this.server && this.port > 0) return this.port;
@@ -107,6 +136,129 @@ export class AudioProxyServer {
     }
 
     return `http://127.0.0.1:${this.port}/stream/${token}`;
+  }
+
+  attachCacheKey(proxyUrl: string, cacheKey: string): void {
+    const match = proxyUrl.match(/\/stream\/([a-f0-9]+)$/);
+    if (!match) return;
+    const target = this.registry.get(match[1]);
+    if (target && target.type === 'remote') {
+      target.cacheKey = cacheKey;
+    }
+  }
+
+  getCachePaths(cacheKey: string): { filePath: string; metaPath: string } | null {
+    if (!this.cacheDir) return null;
+    const id = hashCacheKey(cacheKey);
+    return {
+      filePath: path.join(this.cacheDir, `${id}.cache`),
+      metaPath: path.join(this.cacheDir, `${id}.meta.json`),
+    };
+  }
+
+  hasCachedAudio(cacheKey: string): boolean {
+    if (!this.getCacheConfig().enabled) return false;
+    const paths = this.getCachePaths(cacheKey);
+    if (!paths) return false;
+    return fs.existsSync(paths.filePath) && fs.existsSync(paths.metaPath);
+  }
+
+  registerCachedStream(cacheKey: string): string | null {
+    if (!this.hasCachedAudio(cacheKey)) return null;
+    const paths = this.getCachePaths(cacheKey)!;
+    let mimeType: string | undefined;
+    try {
+      const meta = JSON.parse(fs.readFileSync(paths.metaPath, 'utf8')) as CacheMeta;
+      mimeType = meta.mimeType;
+      meta.lastAccessAt = Date.now();
+      fs.writeFileSync(paths.metaPath, JSON.stringify(meta), 'utf8');
+    } catch {
+      // 忽略元数据更新失败
+    }
+    return this.registerStream({
+      type: 'file',
+      filePath: paths.filePath,
+      mimeType,
+    });
+  }
+
+  getCacheStats(): AudioCacheStats {
+    const cfg = this.getCacheConfig();
+    const dir = this.cacheDir ?? '';
+    if (!dir || !fs.existsSync(dir)) {
+      return { fileCount: 0, totalBytes: 0, maxSizeMb: cfg.maxSizeMb, cacheDir: dir };
+    }
+    let fileCount = 0;
+    let totalBytes = 0;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.cache')) continue;
+      try {
+        const stat = fs.statSync(path.join(dir, name));
+        if (stat.isFile()) {
+          fileCount += 1;
+          totalBytes += stat.size;
+        }
+      } catch {
+        // 忽略并发删除
+      }
+    }
+    return { fileCount, totalBytes, maxSizeMb: cfg.maxSizeMb, cacheDir: dir };
+  }
+
+  clearCache(): AudioCacheStats {
+    if (this.cacheDir && fs.existsSync(this.cacheDir)) {
+      for (const name of fs.readdirSync(this.cacheDir)) {
+        try {
+          fs.unlinkSync(path.join(this.cacheDir, name));
+        } catch {
+          // 忽略占用文件
+        }
+      }
+    }
+    return this.getCacheStats();
+  }
+
+  private pruneCacheIfNeeded(): void {
+    if (!this.cacheDir || !fs.existsSync(this.cacheDir)) return;
+    const maxBytes = Math.max(16, this.getCacheConfig().maxSizeMb) * 1024 * 1024;
+    const entries: Array<{ id: string; size: number; lastAccessAt: number }> = [];
+    let totalBytes = 0;
+
+    for (const name of fs.readdirSync(this.cacheDir)) {
+      if (!name.endsWith('.cache')) continue;
+      const id = name.slice(0, -'.cache'.length);
+      const filePath = path.join(this.cacheDir, name);
+      const metaPath = path.join(this.cacheDir, `${id}.meta.json`);
+      try {
+        const stat = fs.statSync(filePath);
+        let lastAccessAt = stat.mtimeMs;
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as Partial<CacheMeta>;
+          if (typeof meta.lastAccessAt === 'number') {
+            lastAccessAt = meta.lastAccessAt;
+          }
+        }
+        totalBytes += stat.size;
+        entries.push({ id, size: stat.size, lastAccessAt });
+      } catch {
+        // 忽略单条损坏
+      }
+    }
+
+    if (totalBytes <= maxBytes) return;
+    entries.sort((a, b) => a.lastAccessAt - b.lastAccessAt);
+
+    for (const item of entries) {
+      if (totalBytes <= maxBytes) break;
+      try {
+        fs.unlinkSync(path.join(this.cacheDir, `${item.id}.cache`));
+        const mp = path.join(this.cacheDir, `${item.id}.meta.json`);
+        if (fs.existsSync(mp)) fs.unlinkSync(mp);
+        totalBytes -= item.size;
+      } catch {
+        // 忽略清理异常
+      }
+    }
   }
 
   registerCoverBuffer(key: string, data: Uint8Array, mimeType?: string): string {
@@ -265,6 +417,22 @@ export class AudioProxyServer {
     req: http.IncomingMessage,
     res: http.ServerResponse
   ): Promise<void> {
+    const cacheCfg = this.getCacheConfig();
+    if (cacheCfg.enabled && target.cacheKey && this.hasCachedAudio(target.cacheKey)) {
+      const paths = this.getCachePaths(target.cacheKey)!;
+      let mimeType = target.mimeType;
+      try {
+        const meta = JSON.parse(fs.readFileSync(paths.metaPath, 'utf8')) as CacheMeta;
+        mimeType = meta.mimeType || mimeType;
+        meta.lastAccessAt = Date.now();
+        fs.writeFileSync(paths.metaPath, JSON.stringify(meta), 'utf8');
+      } catch {
+        // 忽略读取异常
+      }
+      this.serveFile(paths.filePath, mimeType, req, res);
+      return;
+    }
+
     const controller = new AbortController();
     const abortUpstream = () => controller.abort();
     req.on('close', abortUpstream);
@@ -288,9 +456,11 @@ export class AudioProxyServer {
         signal: controller.signal,
       });
 
+      const resolvedContentType =
+        target.mimeType ?? upstream.headers.get('content-type') ?? 'audio/mpeg';
+
       const responseHeaders: Record<string, string> = {
-        'Content-Type':
-          target.mimeType ?? upstream.headers.get('content-type') ?? 'audio/mpeg',
+        'Content-Type': resolvedContentType,
         'Accept-Ranges': upstream.headers.get('accept-ranges') ?? 'bytes',
       };
 
@@ -307,11 +477,105 @@ export class AudioProxyServer {
         return;
       }
 
+      const rangeHeader = (req.headers.range || '').trim().toLowerCase();
+      const isFullStartRequest = !rangeHeader || rangeHeader === 'bytes=0-';
+      const isAudioType =
+        !resolvedContentType.toLowerCase().startsWith('text/') &&
+        !resolvedContentType.toLowerCase().includes('application/json');
+      const canCache =
+        Boolean(this.cacheDir) &&
+        cacheCfg.enabled &&
+        Boolean(target.cacheKey) &&
+        req.method === 'GET' &&
+        isFullStartRequest &&
+        (upstream.status === 200 || (upstream.status === 206 && Boolean(contentRange?.startsWith('bytes 0-')))) &&
+        isAudioType;
+
+      let cachePartPath: string | null = null;
+      let cacheWriteStream: fs.WriteStream | null = null;
+      let cacheFinalPaths: { filePath: string; metaPath: string } | null = null;
+      let bytesWritten = 0;
+      let streamAborted = false;
+
+      if (canCache && target.cacheKey) {
+        cacheFinalPaths = this.getCachePaths(target.cacheKey);
+        if (cacheFinalPaths && this.cacheDir) {
+          fs.mkdirSync(this.cacheDir, { recursive: true });
+          cachePartPath = `${cacheFinalPaths.filePath}.${crypto.randomBytes(4).toString('hex')}.part`;
+          cacheWriteStream = fs.createWriteStream(cachePartPath);
+        }
+      }
+
+      const cleanupPart = () => {
+        streamAborted = true;
+        if (cacheWriteStream) {
+          cacheWriteStream.destroy();
+          cacheWriteStream = null;
+        }
+        if (cachePartPath && fs.existsSync(cachePartPath)) {
+          try {
+            fs.unlinkSync(cachePartPath);
+          } catch {
+            // 忽略临时文件删除失败
+          }
+        }
+      };
+
       const nodeStream = Readable.fromWeb(upstream.body as never);
-      const destroyStream = () => nodeStream.destroy();
+      const destroyStream = () => {
+        if (!nodeStream.readableEnded) {
+          cleanupPart();
+        }
+        nodeStream.destroy();
+      };
       req.on('close', destroyStream);
       res.on('close', destroyStream);
+
+      if (cacheWriteStream) {
+        nodeStream.on('data', (chunk: Buffer) => {
+          bytesWritten += chunk.length;
+          cacheWriteStream?.write(chunk);
+        });
+      }
+
+      nodeStream.on('end', () => {
+        if (cacheWriteStream && cachePartPath && cacheFinalPaths && !streamAborted) {
+          const expectedLen = contentLength ? Number.parseInt(contentLength, 10) : 0;
+          const lengthOk = expectedLen > 0 ? bytesWritten >= expectedLen : true;
+          const sizeOk = bytesWritten >= this.minCacheBytes;
+          cacheWriteStream.end(() => {
+            if (lengthOk && sizeOk && fs.existsSync(cachePartPath!)) {
+              try {
+                fs.renameSync(cachePartPath!, cacheFinalPaths!.filePath);
+                const meta: CacheMeta = {
+                  mimeType: resolvedContentType,
+                  size: bytesWritten,
+                  lastAccessAt: Date.now(),
+                };
+                fs.writeFileSync(cacheFinalPaths!.metaPath, JSON.stringify(meta), 'utf8');
+                this.pruneCacheIfNeeded();
+              } catch {
+                if (fs.existsSync(cachePartPath!)) {
+                  try {
+                    fs.unlinkSync(cachePartPath!);
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+            } else if (fs.existsSync(cachePartPath!)) {
+              try {
+                fs.unlinkSync(cachePartPath!);
+              } catch {
+                // ignore
+              }
+            }
+          });
+        }
+      });
+
       nodeStream.on('error', () => {
+        cleanupPart();
         if (!res.destroyed) res.end();
       });
       nodeStream.pipe(res);

@@ -121,6 +121,25 @@ export function assertSafePublicUrl(rawUrl: string): URL {
   return parsed;
 }
 
+/**
+ * 校验用户显式配置的私有服务地址（允许局域网或公网 http/https，用于 NAS 与 WebDAV）
+ */
+export function assertValidServerUrl(rawUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('服务器地址格式无效');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('仅支持 http 或 https 协议服务器地址');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('请在专用输入框填写账号密码，勿在地址中包含凭据');
+  }
+  return parsed;
+}
+
 export function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&nbsp;/gi, ' ')

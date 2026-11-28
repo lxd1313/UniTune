@@ -1,17 +1,36 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpCircle,
+  Cloud,
+  Copy,
+  Database,
   Download,
   ExternalLink,
+  Keyboard,
   LogOut,
   Palette,
   Plus,
   RefreshCw,
+  Sliders,
+  Smartphone,
   Sparkles,
   Trash2,
+  Type,
   Upload,
 } from 'lucide-react';
-import type { CustomSourceConfig, ThemeId, VisualizerMode } from '@shared/types';
+import { DEFAULT_EQ_CONFIG } from '@shared/eqPresets';
+import type {
+  CloudSyncConfig,
+  CustomSourceConfig,
+  DesktopLyricConfig,
+  ShortcutConfig,
+  SourceId,
+  ThemeId,
+  VisualizerMode,
+} from '@shared/types';
+import { getMobileServerConnection, isDesktopElectron } from '../api/mobileBridge';
 import { useAppStore } from '../store/useAppStore';
 
 const THEME_CARDS: Array<{
@@ -69,6 +88,38 @@ const VISUALIZERS: Array<{ id: VisualizerMode; title: string; desc: string }> = 
   },
 ];
 
+function formatBytesMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function keyEventToAccelerator(e: KeyboardEvent<HTMLInputElement>): string | null {
+  e.preventDefault();
+  const key = e.key;
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null;
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push('CommandOrControl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (parts.length === 0) return null;
+
+  const keyName =
+    key === ' '
+      ? 'Space'
+      : key === 'ArrowRight'
+        ? 'Right'
+        : key === 'ArrowLeft'
+          ? 'Left'
+          : key === 'ArrowUp'
+            ? 'Up'
+            : key === 'ArrowDown'
+              ? 'Down'
+              : key.length === 1
+                ? key.toUpperCase()
+                : key;
+  parts.push(keyName);
+  return parts.join('+');
+}
+
 export function SettingsView() {
   const {
     config,
@@ -77,7 +128,18 @@ export function SettingsView() {
     setVisualizer,
     setActiveTab,
     updateConfig,
+    updateShortcuts,
+    setEqModalOpen,
     reloadAfterBackupImport,
+    audioCacheStats,
+    clearAudioCache,
+    cloudSyncSecretFlags,
+    refreshCloudSyncFlags,
+    mobileServerStatus,
+    startMobileServer,
+    stopMobileServer,
+    rotateMobileServerToken,
+    setMobileConnectOpen,
     appVersion,
     updateInfo,
     checkingUpdate,
@@ -85,12 +147,45 @@ export function SettingsView() {
     openReleasePage,
     notify,
   } = useAppStore();
+
   const [customName, setCustomName] = useState('');
   const [customSearchUrl, setCustomSearchUrl] = useState('');
+  const [syncSecretInput, setSyncSecretInput] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [mobilePortInput, setMobilePortInput] = useState(
+    String(config?.mobileServer?.port ?? 37921)
+  );
+  const desktopMode = isDesktopElectron();
+  const mobileConn = getMobileServerConnection();
 
   if (!config) return null;
 
-  const toggleSource = (id: keyof typeof config.sourceSettings.enabledSources) => {
+  const desktopLyric: DesktopLyricConfig = config.desktopLyric ?? {
+    fontSize: 28,
+    colorStart: '#6ee7b7',
+    colorEnd: '#a78bfa',
+    opacity: 0.92,
+    showTranslation: true,
+  };
+  const shortcuts: ShortcutConfig = config.shortcuts ?? {
+    playPause: 'CommandOrControl+Alt+Space',
+    next: 'CommandOrControl+Alt+Right',
+    prev: 'CommandOrControl+Alt+Left',
+    bossKey: 'CommandOrControl+Alt+H',
+    toggleDesktopLyric: 'CommandOrControl+Alt+L',
+  };
+  const cacheCfg = config.cache ?? { enabled: true, maxSizeMb: 512 };
+  const cloudCfg: CloudSyncConfig = config.cloudSync ?? {
+    provider: 'none',
+    autoSyncOnStartup: false,
+    webdavUrl: '',
+    webdavUsername: '',
+    webdavPath: '/UniTune/unitune-sync.json',
+    gistId: '',
+  };
+  const audioCfg = config.audio ?? DEFAULT_EQ_CONFIG;
+
+  const toggleSource = (id: SourceId) => {
     void updateConfig({
       sourceSettings: {
         ...config.sourceSettings,
@@ -98,6 +193,19 @@ export function SettingsView() {
           ...config.sourceSettings.enabledSources,
           [id]: !config.sourceSettings.enabledSources[id],
         },
+      },
+    });
+  };
+
+  const movePriority = (index: number, delta: -1 | 1) => {
+    const list = [...config.sourceSettings.sourcePriority];
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    void updateConfig({
+      sourceSettings: {
+        ...config.sourceSettings,
+        sourcePriority: list,
       },
     });
   };
@@ -117,6 +225,61 @@ export function SettingsView() {
     notify('已添加自定义公开音源', 'success');
   };
 
+  const handleShortcutChange = async (field: keyof ShortcutConfig, acc: string) => {
+    const next = { ...shortcuts, [field]: acc };
+    const status = await updateShortcuts(next);
+    if (status[field]) {
+      notify(`快捷键已生效：${acc}`, 'success');
+    } else {
+      notify(`快捷键 ${acc} 可能被系统占用，请更换组合键`, 'warning');
+    }
+  };
+
+  const handleSaveSyncSecret = async () => {
+    if (cloudCfg.provider === 'none' || !syncSecretInput.trim()) return;
+    await window.unitune.saveCloudSyncSecret(cloudCfg.provider, syncSecretInput.trim());
+    setSyncSecretInput('');
+    await refreshCloudSyncFlags();
+    notify('云同步凭据已通过系统级加密安全保存', 'success');
+  };
+
+  const handleTestSync = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await window.unitune.testCloudSync();
+      notify(res.message, res.ok ? 'success' : 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePushSync = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await window.unitune.pushCloudSync();
+      if (res.ok) {
+        const fresh = await window.unitune.getConfig();
+        await updateConfig({ cloudSync: fresh.cloudSync });
+      }
+      notify(res.message, res.ok ? 'success' : 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePullSync = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await window.unitune.pullCloudSync();
+      if (res.ok) {
+        await reloadAfterBackupImport();
+      }
+      notify(res.message, res.ok ? 'success' : 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
   const handleExport = async () => {
     const json = await window.unitune.exportBackup();
     const blob = new Blob([json], { type: 'application/json' });
@@ -126,7 +289,7 @@ export function SettingsView() {
     a.download = `unitune-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    notify('已导出歌单与设置备份 JSON', 'success');
+    notify('已导出歌单、历史与设置备份 JSON', 'success');
   };
 
   const handleImport = async (file: File | undefined) => {
@@ -142,8 +305,8 @@ export function SettingsView() {
   };
 
   return (
-    <div className="space-y-8 pb-8">
-      {/* 1. 4 套主界面主题 */}
+    <div className="space-y-8 pb-10">
+      {/* 1. 主界面主题 */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold flex items-center gap-2">
@@ -218,9 +381,38 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* 3. 音源开关与跨源策略 */}
+      {/* 3. 音效均衡器与音频输出 */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">音源启用与跨平台策略</h2>
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Sliders className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>音效均衡器（EQ）与听感增强</span>
+        </h2>
+        <div
+          className="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-4"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="text-xs space-y-1">
+            <div className="font-semibold text-sm">
+              10 段均衡器：{audioCfg.enabled ? `已启用（${audioCfg.preset}）` : '未启用'}
+            </div>
+            <div style={{ color: 'var(--text-secondary)' }}>
+              响度均衡：{audioCfg.loudnessNormalization ? '开启' : '关闭'} · 切歌淡入淡出：{audioCfg.crossfadeSec} 秒
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEqModalOpen(true)}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+            style={{ background: 'var(--accent)' }}
+          >
+            打开 10 段 EQ 控制台
+          </button>
+        </div>
+      </section>
+
+      {/* 4. 音源开关与优先级排序 */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold">音源启用、音质与跨平台优先级排序</h2>
         <div
           className="p-4 rounded-2xl border space-y-4"
           style={{
@@ -272,27 +464,590 @@ export function SettingsView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2">
-            {sources.map((s) => (
-              <label
-                key={s.id}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
+          <div className="space-y-1.5 pt-2">
+            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              按顺序优先匹配（靠前的音源在搜歌聚合与替补时优先级更高）：
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {config.sourceSettings.sourcePriority.map((id, idx) => {
+                const desc = sources.find((s) => s.id === id);
+                if (!desc) return null;
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
+                    style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}
+                  >
+                    <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={config.sourceSettings.enabledSources[id]}
+                        onChange={() => toggleSource(id)}
+                        style={{ accentColor: 'var(--accent)' }}
+                      />
+                      <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate">{desc.name}</span>
+                    </label>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => movePriority(idx, -1)}
+                        disabled={idx === 0}
+                        className="p-1 rounded hover-surface cursor-pointer disabled:opacity-30"
+                        title="上移优先级"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => movePriority(idx, 1)}
+                        disabled={idx === config.sourceSettings.sourcePriority.length - 1}
+                        className="p-1 rounded hover-surface cursor-pointer disabled:opacity-30"
+                        title="下移优先级"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. 桌面歌词样式定制 */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Type className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>桌面歌词外观与位置</span>
+        </h2>
+        <div
+          className="p-4 rounded-2xl border space-y-3 text-xs"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center gap-5">
+            <label className="flex items-center gap-2">
+              <span>字号：{desktopLyric.fontSize}px</span>
+              <input
+                type="range"
+                min={18}
+                max={48}
+                value={desktopLyric.fontSize}
+                onChange={(e) =>
+                  void updateConfig({
+                    desktopLyric: { ...desktopLyric, fontSize: Number(e.target.value) },
+                  })
+                }
+                style={{ accentColor: 'var(--accent)' }}
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              <span>透明度：{Math.round(desktopLyric.opacity * 100)}%</span>
+              <input
+                type="range"
+                min={0.4}
+                max={1}
+                step={0.05}
+                value={desktopLyric.opacity}
+                onChange={(e) =>
+                  void updateConfig({
+                    desktopLyric: { ...desktopLyric, opacity: Number(e.target.value) },
+                  })
+                }
+                style={{ accentColor: 'var(--accent)' }}
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              <span>渐变起色：</span>
+              <input
+                type="color"
+                value={desktopLyric.colorStart}
+                onChange={(e) =>
+                  void updateConfig({
+                    desktopLyric: { ...desktopLyric, colorStart: e.target.value },
+                  })
+                }
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              <span>渐变终色：</span>
+              <input
+                type="color"
+                value={desktopLyric.colorEnd}
+                onChange={(e) =>
+                  void updateConfig({
+                    desktopLyric: { ...desktopLyric, colorEnd: e.target.value },
+                  })
+                }
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={desktopLyric.showTranslation}
+                onChange={(e) =>
+                  void updateConfig({
+                    desktopLyric: { ...desktopLyric, showTranslation: e.target.checked },
+                  })
+                }
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>桌面歌词显示双语翻译</span>
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                void window.unitune.resetDesktopLyricBounds().then(() =>
+                  notify('已重置桌面歌词窗口位置到屏幕底部居中', 'success')
+                )
+              }
+              className="px-3 py-1.5 rounded-xl border hover-surface cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              重置桌面歌词位置
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. 快捷键、开机自启与关闭行为 */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Keyboard className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>全局快捷键、开机自启与窗口行为</span>
+        </h2>
+        <div
+          className="p-4 rounded-2xl border space-y-4 text-xs"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(config.autoLaunch)}
+                onChange={(e) => void updateConfig({ autoLaunch: e.target.checked })}
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>开机自动启动 合声 UniTune</span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <span style={{ color: 'var(--text-secondary)' }}>点击右上角关闭按钮时：</span>
+              <select
+                value={config.closeAction ?? 'tray'}
+                onChange={(e) =>
+                  void updateConfig({ closeAction: e.target.value as 'tray' | 'quit' })
+                }
+                className="px-3 py-1.5 rounded-xl border outline-none"
+                style={{
+                  background: 'var(--bg-app)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
               >
+                <option value="tray">最小化到系统托盘（后台继续播放）</option>
+                <option value="quit">直接完全退出程序</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {(
+              [
+                { key: 'playPause', label: '播放 / 暂停' },
+                { key: 'prev', label: '上一首' },
+                { key: 'next', label: '下一首' },
+                { key: 'toggleDesktopLyric', label: '显示 / 隐藏桌面歌词' },
+                { key: 'bossKey', label: '老板键（一键隐藏并暂停）' },
+              ] as Array<{ key: keyof ShortcutConfig; label: string }>
+            ).map((item) => (
+              <div key={item.key} className="space-y-1">
+                <div style={{ color: 'var(--text-secondary)' }}>{item.label}</div>
                 <input
-                  type="checkbox"
-                  checked={config.sourceSettings.enabledSources[s.id]}
-                  onChange={() => toggleSource(s.id)}
-                  style={{ accentColor: 'var(--accent)' }}
+                  type="text"
+                  readOnly
+                  value={shortcuts[item.key]}
+                  onKeyDown={(e) => {
+                    const acc = keyEventToAccelerator(e);
+                    if (acc) void handleShortcutChange(item.key, acc);
+                  }}
+                  placeholder="点击后按下组合键..."
+                  className="w-full px-3 py-1.5 rounded-xl border bg-transparent font-mono outline-none focus:border-sky-400"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                  title="点击输入框并按下 Ctrl/Alt/Shift + 键位"
                 />
-                <span>{s.name}</span>
-              </label>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 4. 自定义公开音源配置槽 */}
+      {/* 7. 边听边存本地缓存 */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Database className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>边听边存音频缓存</span>
+        </h2>
+        <div
+          className="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-4 text-xs"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-2 cursor-pointer text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={cacheCfg.enabled}
+                onChange={(e) =>
+                  void updateConfig({ cache: { ...cacheCfg, enabled: e.target.checked } })
+                }
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>开启边听边存（已听完整歌曲断网也可秒开播放）</span>
+            </label>
+            <div style={{ color: 'var(--text-secondary)' }}>
+              当前缓存：{audioCacheStats?.fileCount ?? 0} 首 ·{' '}
+              {formatBytesMb(audioCacheStats?.totalBytes ?? 0)} / 上限 {cacheCfg.maxSizeMb} MB
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={cacheCfg.maxSizeMb}
+              onChange={(e) =>
+                void updateConfig({
+                  cache: { ...cacheCfg, maxSizeMb: Number(e.target.value) },
+                })
+              }
+              className="px-3 py-1.5 rounded-xl border outline-none"
+              style={{
+                background: 'var(--bg-app)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value={256}>上限 256 MB</option>
+              <option value={512}>上限 512 MB</option>
+              <option value={1024}>上限 1 GB</option>
+              <option value={2048}>上限 2 GB</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void clearAudioCache()}
+              className="px-3 py-1.5 rounded-xl border text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              清空缓存
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 8. 多设备云同步（WebDAV / GitHub Gist） */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Cloud className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>多设备云同步（WebDAV / GitHub Gist）</span>
+        </h2>
+        <div
+          className="p-4 rounded-2xl border space-y-3 text-xs"
+          style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span>同步后端：</span>
+              <select
+                value={cloudCfg.provider}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: {
+                      ...cloudCfg,
+                      provider: e.target.value as 'none' | 'webdav' | 'gist',
+                    },
+                  })
+                }
+                className="px-3 py-1.5 rounded-xl border outline-none"
+                style={{
+                  background: 'var(--bg-app)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="none">关闭云同步</option>
+                <option value="webdav">WebDAV（坚果云 / Nextcloud / NAS）</option>
+                <option value="gist">GitHub 私密 Gist</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cloudCfg.autoSyncOnStartup}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: { ...cloudCfg, autoSyncOnStartup: e.target.checked },
+                  })
+                }
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              <span>启动时自动从云端拉取恢复</span>
+            </label>
+          </div>
+
+          {cloudCfg.provider === 'webdav' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="url"
+                value={cloudCfg.webdavUrl}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: { ...cloudCfg, webdavUrl: e.target.value },
+                  })
+                }
+                placeholder="WebDAV 地址，如 https://dav.jianguoyun.com/dav/"
+                className="px-3 py-2 rounded-xl border bg-transparent outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+              <input
+                type="text"
+                value={cloudCfg.webdavUsername}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: { ...cloudCfg, webdavUsername: e.target.value },
+                  })
+                }
+                placeholder="WebDAV 账号"
+                className="px-3 py-2 rounded-xl border bg-transparent outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+              <input
+                type="text"
+                value={cloudCfg.webdavPath}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: { ...cloudCfg, webdavPath: e.target.value },
+                  })
+                }
+                placeholder="/UniTune/unitune-sync.json"
+                className="px-3 py-2 rounded-xl border bg-transparent outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          )}
+
+          {cloudCfg.provider === 'gist' && (
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={cloudCfg.gistId}
+                onChange={(e) =>
+                  void updateConfig({
+                    cloudSync: { ...cloudCfg, gistId: e.target.value },
+                  })
+                }
+                placeholder="Gist ID（留空首次推送将自动创建私密 Gist）"
+                className="flex-1 min-w-[240px] px-3 py-2 rounded-xl border bg-transparent outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          )}
+
+          {cloudCfg.provider !== 'none' && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                type="password"
+                value={syncSecretInput}
+                onChange={(e) => setSyncSecretInput(e.target.value)}
+                placeholder={
+                  cloudCfg.provider === 'webdav'
+                    ? cloudSyncSecretFlags.webdav
+                      ? '已加密保存密码（如需修改请重新输入）'
+                      : '输入 WebDAV 应用密码'
+                    : cloudSyncSecretFlags.gist
+                      ? '已加密保存 GitHub Token（如需修改请重新输入）'
+                      : '输入 GitHub Token (需 gist 权限)'
+                }
+                className="flex-1 min-w-[220px] px-3 py-2 rounded-xl border bg-transparent outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+              <button
+                type="button"
+                onClick={() => void handleSaveSyncSecret()}
+                className="px-3 py-2 rounded-xl border hover-surface cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                加密保存凭据
+              </button>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={() => void handleTestSync()}
+                className="px-3 py-2 rounded-xl border hover-surface cursor-pointer disabled:opacity-50"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                测试连接
+              </button>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={() => void handlePushSync()}
+                className="px-3 py-2 rounded-xl font-semibold text-white cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--accent)' }}
+              >
+                立即上传同步
+              </button>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={() => void handlePullSync()}
+                className="px-3 py-2 rounded-xl border hover-surface cursor-pointer disabled:opacity-50"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                从云端拉取
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 8.5 手机版连接（iOS / Android 扫码直连） */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold flex items-center gap-2">
+          <Smartphone className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+          <span>{desktopMode ? '手机版连接（iOS / Android 扫码直连 & PWA）' : '服务端连接配置'}</span>
+        </h2>
+
+        {desktopMode ? (
+          <div
+            className="p-4 rounded-2xl border space-y-4 text-xs"
+            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold">
+                  {mobileServerStatus?.running
+                    ? `手机服务端运行中（端口 ${mobileServerStatus.port}）`
+                    : '手机端伴侣服务未开启'}
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  开启后可用 iPhone / 安卓手机浏览器扫码直连，并支持「添加到主屏幕」作为 PWA 全屏运行或搭配原生 APK 连接
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={mobilePortInput}
+                  onChange={(e) => setMobilePortInput(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded-xl border bg-transparent font-mono outline-none"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                  title="服务监听端口"
+                />
+                {mobileServerStatus?.running ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void rotateMobileServerToken()}
+                      className="px-3 py-1.5 rounded-xl border hover-surface cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      重置口令
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void stopMobileServer()}
+                      className="px-3.5 py-1.5 rounded-xl border text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      停止服务
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const port = Number.parseInt(mobilePortInput, 10) || 37921;
+                      void startMobileServer({ port, allowLan: true });
+                    }}
+                    className="px-4 py-1.5 rounded-xl font-semibold text-white cursor-pointer"
+                    style={{ background: 'var(--accent)' }}
+                  >
+                    开启手机端服务
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {mobileServerStatus?.running && (
+              <div className="flex flex-col sm:flex-row items-start gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                {mobileServerStatus.qrDataUrl && (
+                  <img
+                    src={mobileServerStatus.qrDataUrl}
+                    alt="手机扫码直连二维码"
+                    className="w-36 h-36 rounded-2xl bg-white p-2 shrink-0"
+                  />
+                )}
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div>
+                    访问口令：<code className="px-2 py-0.5 rounded bg-black/25 font-mono">{mobileServerStatus.token}</code>
+                  </div>
+                  <div className="space-y-1.5">
+                    {mobileServerStatus.urls.map((u) => (
+                      <div key={u} className="flex items-center gap-2">
+                        <code className="flex-1 truncate px-2.5 py-1.5 rounded-xl border font-mono" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}>
+                          {u}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(u);
+                            notify('已复制手机配对链接', 'success');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border hover-surface flex items-center gap-1 cursor-pointer shrink-0"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>复制</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            className="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs"
+            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div className="text-sm font-semibold">
+                当前服务端：{mobileConn.serverUrl || '未连接'}
+              </div>
+              <div className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                可切换连接到局域网电脑端或独立 Node 服务端
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileConnectOpen(true)}
+              className="px-4 py-2 rounded-xl font-semibold text-white cursor-pointer"
+              style={{ background: 'var(--accent)' }}
+            >
+              切换 / 配置服务端
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 9. 自定义公开音源配置槽 */}
       <section className="space-y-3">
         <h2 className="text-lg font-bold">自定义公开音源扩展（JSON 接口模板）</h2>
         <form
@@ -354,7 +1109,7 @@ export function SettingsView() {
         </form>
       </section>
 
-      {/* 5. 版本更新与自动检查 */}
+      {/* 10. 版本更新与自动检查 */}
       <section
         className="p-4 rounded-2xl border space-y-3"
         style={{
@@ -414,7 +1169,7 @@ export function SettingsView() {
         </label>
       </section>
 
-      {/* 6. 备份导出、导入与完全退出 */}
+      {/* 11. 备份导出、导入与完全退出 */}
       <section className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <button

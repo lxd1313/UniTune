@@ -9,6 +9,8 @@ interface Props {
   currentTime: number;
   lyrics: LyricLine[];
   onSeek: (sec: number) => void;
+  lyricOffsetSec?: number;
+  showTranslation?: boolean;
 }
 
 export function VinylRingVisualizer({
@@ -17,6 +19,8 @@ export function VinylRingVisualizer({
   currentTime,
   lyrics,
   onSeek,
+  lyricOffsetSec = 0,
+  showTranslation = true,
 }: Props) {
   const ringCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -138,6 +142,8 @@ export function VinylRingVisualizer({
               currentTime={currentTime}
               onSeek={onSeek}
               variant="amll"
+              offsetSec={lyricOffsetSec}
+              showTranslation={showTranslation}
             />
           </div>
         </div>

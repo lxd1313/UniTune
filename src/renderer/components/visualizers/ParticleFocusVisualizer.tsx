@@ -9,6 +9,8 @@ interface Props {
   currentTime: number;
   lyrics: LyricLine[];
   onSeek: (sec: number) => void;
+  lyricOffsetSec?: number;
+  showTranslation?: boolean;
 }
 
 export function ParticleFocusVisualizer({
@@ -17,6 +19,8 @@ export function ParticleFocusVisualizer({
   currentTime,
   lyrics,
   onSeek,
+  lyricOffsetSec = 0,
+  showTranslation = true,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -83,6 +87,8 @@ export function ParticleFocusVisualizer({
             currentTime={currentTime}
             onSeek={onSeek}
             variant="focus"
+            offsetSec={lyricOffsetSec}
+            showTranslation={showTranslation}
           />
         </div>
       </div>

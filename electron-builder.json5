@@ -24,7 +24,23 @@
   ],
   win: {
     icon: "assets/icon.ico",
-    target: ["dir"],
+    target: ["dir", "nsis"],
     signAndEditExecutable: false,
+  },
+  nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    shortcutName: "合声 UniTune",
+  },
+  mac: {
+    icon: "assets/icon.png",
+    category: "public.app-category.music",
+    target: ["dmg", "zip"],
+  },
+  linux: {
+    icon: "assets/icon.png",
+    category: "Audio",
+    target: ["AppImage", "deb"],
   },
 }

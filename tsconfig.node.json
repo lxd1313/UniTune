@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "types": ["node"]
   },
-  "include": ["src/electron", "src/shared", "tests"]
+  "include": ["src/electron", "src/server", "src/shared", "tests"]
 }

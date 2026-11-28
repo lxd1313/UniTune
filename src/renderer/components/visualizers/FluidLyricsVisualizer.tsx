@@ -10,6 +10,8 @@ interface Props {
   currentTime: number;
   lyrics: LyricLine[];
   onSeek: (sec: number) => void;
+  lyricOffsetSec?: number;
+  showTranslation?: boolean;
 }
 
 export function FluidLyricsVisualizer({
@@ -18,6 +20,8 @@ export function FluidLyricsVisualizer({
   currentTime,
   lyrics,
   onSeek,
+  lyricOffsetSec = 0,
+  showTranslation = true,
 }: Props) {
   const bgCanvasRef = useRef<HTMLCanvasElement>(null);
   const barCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -165,6 +169,8 @@ export function FluidLyricsVisualizer({
             currentTime={currentTime}
             onSeek={onSeek}
             variant="amll"
+            offsetSec={lyricOffsetSec}
+            showTranslation={showTranslation}
           />
         </div>
       </div>

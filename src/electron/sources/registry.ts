@@ -1,8 +1,10 @@
 import { pickBestReplacement } from '../../shared/matcher';
 import type {
   AccountInfo,
+  BatchReplaceResult,
   DiscoverBundle,
   LyricLine,
+  LyricSearchCandidate,
   PlayableStream,
   Playlist,
   QrLoginMode,
@@ -20,6 +22,7 @@ import { CustomSource } from './custom';
 import { KugouSource } from './kugou';
 import { KuwoSource } from './kuwo';
 import { LocalSource } from './local';
+import { NasSource } from './nas';
 import { NeteaseSource } from './netease';
 import { QqMusicSource } from './qqmusic';
 import { RadioSource } from './radio';
@@ -33,14 +36,18 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   ]);
 }
 
+const LYRIC_FALLBACK_SOURCES: SourceId[] = ['netease', 'qq', 'kuwo', 'kugou'];
+
 export class SourceRegistry {
   private readonly adapters = new Map<SourceId, MusicSourceAdapter>();
   private readonly ctx: SourceContext;
   private readonly localAdapter: LocalSource;
+  private readonly nasAdapter: NasSource;
 
   constructor(ctx: SourceContext, customAdapters?: MusicSourceAdapter[]) {
     this.ctx = ctx;
     this.localAdapter = new LocalSource(ctx);
+    this.nasAdapter = new NasSource(ctx);
     const list: MusicSourceAdapter[] = customAdapters ?? [
       new NeteaseSource(ctx),
       new QqMusicSource(ctx),
@@ -50,6 +57,7 @@ export class SourceRegistry {
       new AudiusSource(ctx),
       new RadioSource(ctx),
       this.localAdapter,
+      this.nasAdapter,
       new CustomSource(ctx),
     ];
     for (const adapter of list) {
@@ -65,6 +73,14 @@ export class SourceRegistry {
     const adapter = this.adapters.get(source);
     if (!adapter) throw new Error(`未知音源: ${source}`);
     return adapter;
+  }
+
+  getLocalAdapter(): LocalSource {
+    return this.localAdapter;
+  }
+
+  getNasAdapter(): NasSource {
+    return this.nasAdapter;
   }
 
   private getEnabledSourceIds(filter?: SourceId[]): SourceId[] {
@@ -134,18 +150,41 @@ export class SourceRegistry {
     return { playlists, featuredTracks };
   }
 
+  private buildCacheKey(track: Track, quality: string): string | null {
+    if (track.source === 'local' || track.source === 'radio') return null;
+    return `${track.source}:${track.sourceTrackId}:${quality}`;
+  }
+
   /**
-   * 获取可播放音频流；当原平台不可用且开启跨源替补时，自动搜寻其他启用源的最佳匹配曲目
+   * 获取可播放音频流；优先命中本地边听边存缓存，在线获取后挂接缓存键，失败或试听时自动跨平台匹配替补
    */
   async getPlayableStream(track: Track, allowFallback = true): Promise<PlayableStream> {
     const quality = this.ctx.appStore.getConfig().sourceSettings.preferredQuality;
+    const primaryCacheKey = this.buildCacheKey(track, quality);
+    if (primaryCacheKey && this.ctx.audioProxy.hasCachedAudio(primaryCacheKey)) {
+      const cachedUrl = this.ctx.audioProxy.registerCachedStream(primaryCacheKey);
+      if (cachedUrl) {
+        return {
+          url: cachedUrl,
+          source: track.source,
+          qualityLabel: '本地缓存',
+          isTrial: false,
+        };
+      }
+    }
+
     const primary = this.adapters.get(track.source);
     let trialFallback: PlayableStream | null = null;
 
     if (primary) {
       try {
         const direct = await withTimeout(primary.getPlayableUrl(track, quality), 9000, track.source);
-        if (direct.url && !direct.isTrial) return direct;
+        if (direct.url && !direct.isTrial) {
+          if (primaryCacheKey) {
+            this.ctx.audioProxy.attachCacheKey(direct.url, primaryCacheKey);
+          }
+          return direct;
+        }
         if (direct.url && direct.isTrial) {
           if (!allowFallback) return direct;
           trialFallback = direct;
@@ -192,7 +231,6 @@ export class SourceRegistry {
       })
     );
 
-    // 尝试按匹配度从高到低找一个真正拿到完整播放 URL 的替补
     const tried = new Set<string>();
     let trialBackup: PlayableStream | null = null;
     for (let i = 0; i < 5; i++) {
@@ -201,11 +239,29 @@ export class SourceRegistry {
       if (!best) break;
       tried.add(best.uid);
 
+      const cacheKey = this.buildCacheKey(best, quality);
+      if (cacheKey && this.ctx.audioProxy.hasCachedAudio(cacheKey)) {
+        const cachedUrl = this.ctx.audioProxy.registerCachedStream(cacheKey);
+        if (cachedUrl) {
+          return {
+            url: cachedUrl,
+            source: best.source,
+            qualityLabel: '本地缓存',
+            isTrial: false,
+            replacedFrom: track.source,
+            replacedTrack: best,
+          };
+        }
+      }
+
       const adapter = this.adapters.get(best.source);
       if (!adapter) continue;
       try {
         const stream = await withTimeout(adapter.getPlayableUrl(best, quality), 8000, best.source);
         if (stream.url && !stream.isTrial) {
+          if (cacheKey) {
+            this.ctx.audioProxy.attachCacheKey(stream.url, cacheKey);
+          }
           return {
             ...stream,
             replacedFrom: track.source,
@@ -234,7 +290,79 @@ export class SourceRegistry {
     };
   }
 
+  /**
+   * 获取歌词：原平台无歌词时自动跨平台匹配并补齐
+   */
   async getLyrics(track: Track): Promise<LyricLine[]> {
+    const adapter = this.adapters.get(track.source);
+    if (adapter) {
+      try {
+        const direct = await withTimeout(adapter.getLyrics(track), 6000, track.source);
+        if (direct.length > 0) return direct;
+      } catch {
+        // 原源获取失败时继续走跨源补词
+      }
+    }
+
+    if (track.source === 'radio') return [];
+
+    const enabled = new Set(this.getEnabledSourceIds());
+    const fallbackIds = LYRIC_FALLBACK_SOURCES.filter(
+      (id) => id !== track.source && enabled.has(id) && this.adapters.has(id)
+    );
+    if (fallbackIds.length === 0) return [];
+
+    const query = `${track.title} ${track.artists[0] ?? ''}`.trim();
+    if (!query) return [];
+
+    const candidates: Track[] = [];
+    await Promise.all(
+      fallbackIds.map(async (id) => {
+        try {
+          const found = await withTimeout(this.adapters.get(id)!.search(query, 4), 5000, id);
+          candidates.push(...found);
+        } catch {
+          // 忽略单源搜词失败
+        }
+      })
+    );
+
+    const best = pickBestReplacement(track, candidates, 60);
+    if (!best) return [];
+    try {
+      return await withTimeout(this.adapters.get(best.source)!.getLyrics(best), 5000, best.source);
+    } catch {
+      return [];
+    }
+  }
+
+  async searchLyricCandidates(query: string): Promise<LyricSearchCandidate[]> {
+    const enabled = new Set(this.getEnabledSourceIds());
+    const targets = LYRIC_FALLBACK_SOURCES.filter((id) => enabled.has(id) && this.adapters.has(id));
+    const list: LyricSearchCandidate[] = [];
+    await Promise.all(
+      targets.map(async (id) => {
+        try {
+          const tracks = await withTimeout(this.adapters.get(id)!.search(query, 6), 6000, id);
+          for (const t of tracks) {
+            list.push({
+              id: t.uid,
+              title: t.title,
+              artists: t.artists,
+              album: t.album,
+              source: t.source,
+              track: t,
+            });
+          }
+        } catch {
+          // 忽略单源搜索异常
+        }
+      })
+    );
+    return list;
+  }
+
+  async fetchLyricsByTrack(track: Track): Promise<LyricLine[]> {
     const adapter = this.adapters.get(track.source);
     if (!adapter) return [];
     try {
@@ -242,6 +370,113 @@ export class SourceRegistry {
     } catch {
       return [];
     }
+  }
+
+  async batchReplaceCustomPlaylist(playlistUid: string): Promise<BatchReplaceResult> {
+    const playlists = this.ctx.appStore.getCustomPlaylists();
+    const target = playlists.find((p) => p.uid === playlistUid);
+    if (!target) throw new Error('歌单不存在');
+
+    const tracks = target.tracks ?? [];
+    const quality = this.ctx.appStore.getConfig().sourceSettings.preferredQuality;
+    let checked = 0;
+    let replaced = 0;
+    let failed = 0;
+
+    const concurrency = 3;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < tracks.length) {
+        const idx = cursor++;
+        const track = tracks[idx];
+        checked += 1;
+
+        let needReplace = track.playable === false;
+        if (!needReplace) {
+          const adapter = this.adapters.get(track.source);
+          if (!adapter) {
+            needReplace = true;
+          } else {
+            try {
+              const direct = await withTimeout(
+                adapter.getPlayableUrl(track, quality),
+                7000,
+                track.source
+              );
+              if (!direct.url || direct.isTrial) {
+                needReplace = true;
+              }
+            } catch {
+              needReplace = true;
+            }
+          }
+        }
+
+        if (!needReplace) continue;
+
+        const rep = await this.findReplacementStream(track);
+        if (rep.url && !rep.isTrial && rep.replacedTrack) {
+          this.ctx.appStore.replaceTrackInCustomPlaylist(
+            playlistUid,
+            track.uid,
+            rep.replacedTrack
+          );
+          replaced += 1;
+        } else {
+          failed += 1;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, tracks.length || 1) }, worker));
+    const updatedPlaylist =
+      this.ctx.appStore.getCustomPlaylists().find((p) => p.uid === playlistUid) ?? target;
+
+    return {
+      total: tracks.length,
+      checked,
+      replaced,
+      failed,
+      updatedPlaylist,
+    };
+  }
+
+  async enrichLocalTracks(
+    tracks: Track[]
+  ): Promise<{ updatedCount: number; tracks: Track[] }> {
+    const missing = tracks.filter((t) => t.source === 'local' && !t.coverUrl);
+    if (missing.length === 0) {
+      return { updatedCount: 0, tracks };
+    }
+    const enabled = new Set(this.getEnabledSourceIds());
+    const searchSources = LYRIC_FALLBACK_SOURCES.filter(
+      (id) => enabled.has(id) && this.adapters.has(id)
+    );
+    let updatedCount = 0;
+
+    for (const track of missing.slice(0, 30)) {
+      const q = `${track.title} ${track.artists[0] === '本地音乐' ? '' : track.artists[0] ?? ''}`.trim();
+      if (!q) continue;
+      const candidates: Track[] = [];
+      await Promise.all(
+        searchSources.map(async (id) => {
+          try {
+            const found = await withTimeout(this.adapters.get(id)!.search(q, 4), 5000, id);
+            candidates.push(...found);
+          } catch {
+            // 忽略单源搜索异常
+          }
+        })
+      );
+      const best = pickBestReplacement(track, candidates, 60);
+      if (best?.coverUrl) {
+        this.ctx.appStore.setLocalEnrichment(track.uid, { coverUrl: best.coverUrl });
+        updatedCount += 1;
+      }
+    }
+
+    const refreshed = await this.localAdapter.scanAll();
+    return { updatedCount, tracks: refreshed };
   }
 
   async getAllAccounts(): Promise<AccountInfo[]> {
@@ -302,7 +537,6 @@ export class SourceRegistry {
       })
     );
 
-    // 无论同步单个平台还是全部平台，始终返回全平台合并缓存，避免多平台歌单互相覆盖
     return this.ctx.appStore.getRemotePlaylistsCache();
   }
 

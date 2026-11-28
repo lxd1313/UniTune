@@ -45,8 +45,27 @@ interface GithubReleasePayload {
   assets?: GithubReleaseAsset[];
 }
 
-function pickPreferredAsset(assets: GithubReleaseAsset[] = []): GithubReleaseAsset | undefined {
+export function pickPreferredAsset(
+  assets: GithubReleaseAsset[] = [],
+  platform: NodeJS.Platform = process.platform
+): GithubReleaseAsset | undefined {
+  if (platform === 'darwin') {
+    return (
+      assets.find((a) => /\.dmg$/i.test(a.name ?? '')) ??
+      assets.find((a) => /\.zip$/i.test(a.name ?? '')) ??
+      assets[0]
+    );
+  }
+  if (platform === 'linux') {
+    return (
+      assets.find((a) => /\.AppImage$/i.test(a.name ?? '')) ??
+      assets.find((a) => /\.deb$/i.test(a.name ?? '')) ??
+      assets.find((a) => /\.tar\.gz$/i.test(a.name ?? '')) ??
+      assets[0]
+    );
+  }
   return (
+    assets.find((a) => /setup.*\.exe$/i.test(a.name ?? '')) ??
     assets.find((a) => /\.exe$/i.test(a.name ?? '')) ??
     assets.find((a) => /\.zip$/i.test(a.name ?? '')) ??
     assets[0]

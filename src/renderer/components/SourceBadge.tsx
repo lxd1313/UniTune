@@ -13,6 +13,7 @@ export const SOURCE_META: Record<
   audius: { label: 'Audius', color: '#e879f9', bg: 'rgba(204, 15, 224, 0.16)' },
   radio: { label: '电台', color: '#22d3ee', bg: 'rgba(6, 182, 212, 0.16)' },
   local: { label: '本地', color: '#fbbf24', bg: 'rgba(245, 158, 11, 0.16)' },
+  nas: { label: 'NAS', color: '#2dd4bf', bg: 'rgba(20, 184, 166, 0.16)' },
   custom: { label: '扩展', color: '#a78bfa', bg: 'rgba(139, 92, 246, 0.16)' },
 };
 

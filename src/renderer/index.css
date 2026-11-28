@@ -247,3 +247,23 @@ html.transparent-window #root {
 html[data-theme="cider-light"] .source-badge {
   filter: brightness(0.76) saturate(1.25);
 }
+
+.track-row-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 60px;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+button,
+a,
+input,
+select {
+  -webkit-tap-highlight-color: transparent;
+}

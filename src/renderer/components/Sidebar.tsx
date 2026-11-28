@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Compass,
   FileMusic,
   ListMusic,
@@ -7,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Upload,
   UserCheck,
 } from 'lucide-react';
 import { useAppStore, type NavTab } from '../store/useAppStore';
@@ -15,8 +17,9 @@ import { SourceBadge } from './SourceBadge';
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Compass }> = [
   { id: 'discover', label: '发现音乐', icon: Compass },
   { id: 'search', label: '跨平台搜歌', icon: Search },
+  { id: 'history', label: '听歌与统计', icon: BarChart3 },
   { id: 'accounts', label: '账号与同步', icon: UserCheck },
-  { id: 'local', label: '本地音乐', icon: FileMusic },
+  { id: 'local', label: '本地与NAS', icon: FileMusic },
   { id: 'skins', label: '皮肤商城', icon: Palette },
   { id: 'settings', label: '设置与音源', icon: Settings },
 ];
@@ -36,6 +39,7 @@ export function Sidebar() {
     selectedPlaylist,
     openPlaylist,
     setCreatePlaylistOpen,
+    importM3u8File,
     syncRemotePlaylists,
     accounts,
     setLoginModalSource,
@@ -46,7 +50,7 @@ export function Sidebar() {
 
   return (
     <aside
-      className="w-60 shrink-0 border-r flex flex-col justify-between backdrop-blur-xl"
+      className="hidden md:flex w-60 shrink-0 border-r flex-col justify-between backdrop-blur-xl"
       style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-sidebar)' }}
     >
       <div className="p-3 space-y-5 overflow-y-auto scroller flex-1">
@@ -80,15 +84,36 @@ export function Sidebar() {
             >
               跨平台混合歌单
             </span>
-            <button
-              type="button"
-              onClick={() => setCreatePlaylistOpen(true)}
-              className="p-1 rounded-lg hover:opacity-80 cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-              title="新建混合歌单"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-0.5">
+              <label
+                className="p-1 rounded-lg hover:opacity-80 cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+                title="导入 M3U8 歌单"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <input
+                  type="file"
+                  accept=".m3u,.m3u8,audio/mpegurl"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const name = file.name.replace(/\.m3u8?$/i, '') || 'M3U8 导入歌单';
+                    void file.text().then((text) => importM3u8File(name, text));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setCreatePlaylistOpen(true)}
+                className="p-1 rounded-lg hover:opacity-80 cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+                title="新建混合歌单"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div className="space-y-1">
             {customPlaylists.map((pl) => {

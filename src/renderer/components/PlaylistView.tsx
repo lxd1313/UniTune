@@ -1,6 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Disc3, Loader2, Play, Search, Trash2, X } from 'lucide-react';
+import {
+  Disc3,
+  Download,
+  Loader2,
+  Pencil,
+  Play,
+  RefreshCcw,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { EditPlaylistDialog } from './EditPlaylistDialog';
 import { SourceBadge } from './SourceBadge';
 import { TrackList } from './TrackList';
 
@@ -11,8 +23,14 @@ export function PlaylistView() {
     loadingPlaylist,
     playTrack,
     deleteCustomPlaylist,
+    reorderCustomPlaylistTracks,
+    deduplicateCustomPlaylist,
+    batchReplaceGrayTracks,
+    notify,
   } = useAppStore();
   const [filterText, setFilterText] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [batchReplacing, setBatchReplacing] = useState(false);
 
   const filteredTracks = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -35,6 +53,31 @@ export function PlaylistView() {
 
   const totalCount = selectedPlaylist.trackCount || selectedPlaylistTracks.length;
   const loadedCount = selectedPlaylistTracks.length;
+
+  const handleBatchReplace = async () => {
+    if (batchReplacing) return;
+    setBatchReplacing(true);
+    try {
+      await batchReplaceGrayTracks(selectedPlaylist.uid);
+    } finally {
+      setBatchReplacing(false);
+    }
+  };
+
+  const handleExportM3u8 = async () => {
+    const content = await window.unitune.exportPlaylistM3u8(
+      selectedPlaylist.name,
+      selectedPlaylistTracks
+    );
+    const blob = new Blob([content], { type: 'application/vnd.apple.mpegurl;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedPlaylist.name.replace(/[\\/:*?"<>|]/g, '_')}.m3u8`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`已导出「${selectedPlaylist.name}.m3u8」`, 'success');
+  };
 
   return (
     <div className="space-y-6">
@@ -72,7 +115,7 @@ export function PlaylistView() {
               {selectedPlaylist.description}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
             <button
               type="button"
               onClick={() => {
@@ -90,7 +133,7 @@ export function PlaylistView() {
             </button>
 
             <div
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl border w-56"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl border w-52"
               style={{
                 background: 'var(--bg-panel)',
                 borderColor: 'var(--border-subtle)',
@@ -115,6 +158,56 @@ export function PlaylistView() {
                 </button>
               )}
             </div>
+
+            {selectedPlaylist.isCustomMix && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleBatchReplace()}
+                  disabled={batchReplacing}
+                  className="px-3 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                  title="扫描不可播/试听曲目并自动替换为其他平台完整版"
+                >
+                  {batchReplacing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCcw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{batchReplacing ? '替补中...' : '一键替补灰歌'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="px-3 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>编辑</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void deduplicateCustomPlaylist(selectedPlaylist.uid)}
+                  className="px-3 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>去重</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleExportM3u8()}
+              className="px-3 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>导出 M3U8</span>
+            </button>
 
             {selectedPlaylist.isCustomMix &&
               selectedPlaylist.uid !== 'mix:favorites' && (
@@ -142,8 +235,18 @@ export function PlaylistView() {
           tracks={filteredTracks}
           playlistUid={selectedPlaylist.uid}
           allowRemove={selectedPlaylist.isCustomMix}
+          allowReorder={Boolean(selectedPlaylist.isCustomMix && !filterText.trim())}
+          onReorder={(from, to) =>
+            void reorderCustomPlaylistTracks(selectedPlaylist.uid, from, to)
+          }
         />
       )}
+
+      <EditPlaylistDialog
+        playlist={selectedPlaylist}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+      />
     </div>
   );
 }

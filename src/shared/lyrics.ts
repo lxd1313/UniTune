@@ -134,11 +134,16 @@ export function parseLyrics(lrc: string, tlyric?: string): LyricLine[] {
 }
 
 /**
- * 二分查找当前播放进度命中的歌词索引
+ * 二分查找当前播放进度命中的歌词索引（支持时间轴偏移微调）
  */
-export function findActiveLyricIndex(lines: LyricLine[], currentTimeSec: number): number {
+export function findActiveLyricIndex(
+  lines: LyricLine[],
+  currentTimeSec: number,
+  offsetSec = 0
+): number {
   if (lines.length === 0) return -1;
-  if (currentTimeSec < lines[0].timeSec) return 0;
+  const effectiveTime = currentTimeSec + offsetSec;
+  if (effectiveTime < lines[0].timeSec) return 0;
 
   let left = 0;
   let right = lines.length - 1;
@@ -146,7 +151,7 @@ export function findActiveLyricIndex(lines: LyricLine[], currentTimeSec: number)
 
   while (left <= right) {
     const mid = (left + right) >> 1;
-    if (lines[mid].timeSec <= currentTimeSec + 0.05) {
+    if (lines[mid].timeSec <= effectiveTime + 0.05) {
       answer = mid;
       left = mid + 1;
     } else {

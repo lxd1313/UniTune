@@ -7,6 +7,7 @@ export type SourceId =
   | 'audius'
   | 'radio'
   | 'local'
+  | 'nas'
   | 'custom';
 
 export type ThemeId =
@@ -173,6 +174,132 @@ export interface SourceSettings {
   preferredQuality: 'standard' | 'high' | 'lossless';
 }
 
+export type EqPresetId =
+  | 'flat'
+  | 'pop'
+  | 'rock'
+  | 'vocal'
+  | 'bass'
+  | 'jazz'
+  | 'classical'
+  | 'electronic'
+  | 'custom';
+
+export interface EqConfig {
+  enabled: boolean;
+  preset: EqPresetId;
+  bands: number[];
+  loudnessNormalization: boolean;
+  crossfadeSec: number;
+  outputDeviceId: string;
+}
+
+export interface DesktopLyricConfig {
+  fontSize: number;
+  colorStart: string;
+  colorEnd: string;
+  opacity: number;
+  showTranslation: boolean;
+  bounds?: { x: number; y: number; width: number; height: number };
+}
+
+export interface ShortcutConfig {
+  playPause: string;
+  next: string;
+  prev: string;
+  bossKey: string;
+  toggleDesktopLyric: string;
+}
+
+export type ShortcutRegistrationStatus = Record<keyof ShortcutConfig, boolean>;
+
+export interface CacheConfig {
+  enabled: boolean;
+  maxSizeMb: number;
+}
+
+export interface CloudSyncConfig {
+  provider: 'none' | 'webdav' | 'gist';
+  autoSyncOnStartup: boolean;
+  webdavUrl: string;
+  webdavUsername: string;
+  webdavPath: string;
+  gistId: string;
+  lastSyncedAt?: number;
+  lastSyncStatus?: string;
+}
+
+export interface MobileServerConfig {
+  enabled: boolean;
+  port: number;
+  token: string;
+  allowLan: boolean;
+}
+
+export interface MobileServerStatus {
+  running: boolean;
+  port: number;
+  token: string;
+  urls: string[];
+  qrDataUrl?: string;
+  error?: string;
+}
+
+export interface NasServerConfig {
+  id: string;
+  name: string;
+  type: 'subsonic' | 'webdav';
+  url: string;
+  username: string;
+  enabled: boolean;
+  rootPath?: string;
+}
+
+export interface PlayHistoryItem {
+  track: Track;
+  playedAt: number;
+  playCount: number;
+  totalListenedSec: number;
+}
+
+export interface PlaybackSessionState {
+  queue: Track[];
+  currentIndex: number;
+  currentTimeSec: number;
+  updatedAt: number;
+}
+
+export interface AudioCacheStats {
+  fileCount: number;
+  totalBytes: number;
+  maxSizeMb: number;
+  cacheDir: string;
+}
+
+export interface LyricSearchCandidate {
+  id: string;
+  title: string;
+  artists: string[];
+  album: string;
+  source: SourceId;
+  track: Track;
+}
+
+export interface UpdateDownloadProgress {
+  percent: number;
+  transferredBytes: number;
+  totalBytes: number;
+  status: 'downloading' | 'done' | 'error';
+}
+
+export interface BatchReplaceResult {
+  total: number;
+  checked: number;
+  replaced: number;
+  failed: number;
+  updatedPlaylist: Playlist;
+}
+
 export interface AppConfig {
   theme: ThemeId;
   skinId?: string;
@@ -184,6 +311,19 @@ export interface AppConfig {
   localFolders: string[];
   sourceSettings: SourceSettings;
   customSources: CustomSourceConfig[];
+  audio?: EqConfig;
+  desktopLyric?: DesktopLyricConfig;
+  shortcuts?: ShortcutConfig;
+  closeAction?: 'tray' | 'quit';
+  autoLaunch?: boolean;
+  cache?: CacheConfig;
+  cloudSync?: CloudSyncConfig;
+  mobileServer?: MobileServerConfig;
+  nasServers?: NasServerConfig[];
+  lyricShowTranslation?: boolean;
+  lyricOffsets?: Record<string, number>;
+  searchHistory?: string[];
+  searchDeduplicate?: boolean;
 }
 
 export interface UpdateCheckResult {
@@ -215,12 +355,14 @@ export interface BackupPayload {
   exportedAt: number;
   config: AppConfig;
   customPlaylists: Playlist[];
+  playHistory?: PlayHistoryItem[];
 }
 
 export interface PlaybackSnapshot {
   title: string;
   artist: string;
   source?: SourceId;
+  coverUrl?: string;
   isPlaying: boolean;
   isFavorite: boolean;
   playMode: PlayMode;
@@ -229,6 +371,8 @@ export interface PlaybackSnapshot {
   lyricTranslation?: string;
   desktopLyricVisible: boolean;
   desktopLyricLocked?: boolean;
+  desktopLyricConfig?: DesktopLyricConfig;
+  sleepTimerRemainingSec?: number | null;
   hasUpdate?: boolean;
   latestVersion?: string;
   theme: ThemeId;
@@ -249,6 +393,9 @@ export type TrayCommand =
         | 'open-skins'
         | 'open-settings'
         | 'open-accounts'
+        | 'open-history'
+        | 'open-eq'
+        | 'open-sleep-timer'
         | 'check-update'
         | 'show-main'
         | 'quit';
@@ -264,6 +411,8 @@ export interface UniTuneApi {
   getPlayableStream: (track: Track, allowFallback?: boolean) => Promise<PlayableStream>;
   findReplacementStream: (track: Track) => Promise<PlayableStream>;
   getLyrics: (track: Track) => Promise<LyricLine[]>;
+  searchLyricCandidates: (query: string) => Promise<LyricSearchCandidate[]>;
+  fetchLyricsByTrack: (track: Track) => Promise<LyricLine[]>;
 
   getAccounts: () => Promise<AccountInfo[]>;
   refreshAccount: (source: SourceId) => Promise<AccountInfo>;
@@ -280,6 +429,10 @@ export interface UniTuneApi {
   getCustomPlaylists: () => Promise<Playlist[]>;
   createCustomPlaylist: (name: string, description?: string) => Promise<Playlist>;
   deleteCustomPlaylist: (uid: string) => Promise<void>;
+  updateCustomPlaylist: (
+    uid: string,
+    patch: { name?: string; description?: string; coverUrl?: string }
+  ) => Promise<Playlist>;
   addTrackToCustomPlaylist: (playlistUid: string, track: Track) => Promise<Playlist>;
   removeTrackFromCustomPlaylist: (playlistUid: string, trackUid: string) => Promise<Playlist>;
   replaceTrackInCustomPlaylist: (
@@ -287,9 +440,62 @@ export interface UniTuneApi {
     oldTrackUid: string,
     newTrack: Track
   ) => Promise<Playlist>;
+  reorderCustomPlaylistTracks: (
+    uid: string,
+    fromIndex: number,
+    toIndex: number
+  ) => Promise<Playlist>;
+  deduplicateCustomPlaylist: (
+    uid: string
+  ) => Promise<{ playlist: Playlist; removedCount: number }>;
+  batchReplaceCustomPlaylist: (uid: string) => Promise<BatchReplaceResult>;
+  importM3u8Playlist: (name: string, content: string) => Promise<Playlist>;
+  exportPlaylistM3u8: (playlistName: string, tracks: Track[]) => Promise<string>;
+
+  getPlayHistory: () => Promise<PlayHistoryItem[]>;
+  recordPlayHistory: (track: Track, listenedSec?: number) => Promise<PlayHistoryItem[]>;
+  clearPlayHistory: () => Promise<void>;
+  getPlaybackSession: () => Promise<PlaybackSessionState | null>;
+  savePlaybackSession: (session: PlaybackSessionState) => Promise<void>;
+
+  addSearchHistory: (query: string) => Promise<string[]>;
+  clearSearchHistory: () => Promise<string[]>;
+
+  getAudioCacheStats: () => Promise<AudioCacheStats>;
+  clearAudioCache: () => Promise<AudioCacheStats>;
+
+  testNasServer: (
+    server: NasServerConfig,
+    password?: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  saveNasServer: (
+    server: NasServerConfig,
+    password?: string
+  ) => Promise<NasServerConfig[]>;
+  deleteNasServer: (id: string) => Promise<NasServerConfig[]>;
+  getNasServerSecretFlags: () => Promise<Record<string, boolean>>;
+  listNasTracks: (serverId?: string) => Promise<Track[]>;
+  listNasPlaylists: () => Promise<Playlist[]>;
 
   pickLocalFolder: () => Promise<string[]>;
   scanLocalTracks: () => Promise<Track[]>;
+  enrichLocalTracks: (tracks: Track[]) => Promise<{ updatedCount: number; tracks: Track[] }>;
+  onLocalTracksUpdated: (callback: () => void) => () => void;
+
+  saveCloudSyncSecret: (provider: 'webdav' | 'gist', secret: string) => Promise<boolean>;
+  getCloudSyncSecretFlags: () => Promise<{ webdav: boolean; gist: boolean }>;
+  testCloudSync: () => Promise<{ ok: boolean; message: string }>;
+  pushCloudSync: () => Promise<{
+    ok: boolean;
+    message: string;
+    gistId?: string;
+    syncedAt?: number;
+  }>;
+  pullCloudSync: () => Promise<{
+    ok: boolean;
+    message: string;
+    syncedAt?: number;
+  }>;
 
   exportBackup: () => Promise<string>;
   importBackup: (jsonText: string) => Promise<boolean>;
@@ -297,6 +503,9 @@ export interface UniTuneApi {
 
   windowControl: (action: 'minimize' | 'maximize' | 'close' | 'mini' | 'restore') => Promise<void>;
   onMediaShortcut: (callback: (action: 'play-pause' | 'next' | 'prev') => void) => () => void;
+  updateShortcuts: (shortcuts: ShortcutConfig) => Promise<ShortcutRegistrationStatus>;
+  resetDesktopLyricBounds: () => Promise<DesktopLyricConfig>;
+  onBossKeyTrigger: (callback: (hidden: boolean) => void) => () => void;
 
   syncPlaybackState: (snapshot: PlaybackSnapshot) => void;
   getPlaybackState: () => Promise<PlaybackSnapshot>;
@@ -311,6 +520,13 @@ export interface UniTuneApi {
     downloadUrl: string,
     assetName?: string
   ) => Promise<{ ok: boolean; savedPath?: string; error?: string }>;
+  installDownloadedUpdate: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
   openReleasePage: (url?: string) => Promise<void>;
   onUpdateStatus: (callback: (result: UpdateCheckResult) => void) => () => void;
+  onUpdateProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
+
+  getMobileServerStatus: () => Promise<MobileServerStatus>;
+  startMobileServer: (patch?: Partial<MobileServerConfig>) => Promise<MobileServerStatus>;
+  stopMobileServer: () => Promise<MobileServerStatus>;
+  rotateMobileServerToken: () => Promise<MobileServerStatus>;
 }

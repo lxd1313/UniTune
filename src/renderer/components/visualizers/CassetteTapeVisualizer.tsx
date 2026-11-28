@@ -9,6 +9,8 @@ interface Props {
   currentTime: number;
   lyrics: LyricLine[];
   onSeek: (sec: number) => void;
+  lyricOffsetSec?: number;
+  showTranslation?: boolean;
 }
 
 export function CassetteTapeVisualizer({
@@ -17,6 +19,8 @@ export function CassetteTapeVisualizer({
   currentTime,
   lyrics,
   onSeek,
+  lyricOffsetSec = 0,
+  showTranslation = true,
 }: Props) {
   const leftBarRef = useRef<HTMLDivElement>(null);
   const rightBarRef = useRef<HTMLDivElement>(null);
@@ -118,6 +122,8 @@ export function CassetteTapeVisualizer({
           currentTime={currentTime}
           onSeek={onSeek}
           variant="focus"
+          offsetSec={lyricOffsetSec}
+          showTranslation={showTranslation}
         />
       </div>
     </div>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
+  Clock,
   Disc3,
   Heart,
+  History,
   Lock,
   LogOut,
   Palette,
@@ -15,6 +17,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sliders,
   Sparkles,
   Unlock,
   UserCheck,
@@ -200,6 +203,33 @@ export function TrayMenuApp() {
           </button>
 
           <div className="border-t border-slate-200/80 my-1" />
+
+          <button
+            type="button"
+            onClick={() => send({ type: 'open-history' })}
+            className="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <History className="w-4 h-4 text-slate-500" />
+            <span>听歌历史与统计</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => send({ type: 'open-eq' })}
+            className="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <Sliders className="w-4 h-4 text-slate-500" />
+            <span>音效均衡器 (EQ)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => send({ type: 'open-sleep-timer' })}
+            className="w-full flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <Clock className="w-4 h-4 text-slate-500" />
+            <span>睡眠定时</span>
+          </button>
 
           <button
             type="button"

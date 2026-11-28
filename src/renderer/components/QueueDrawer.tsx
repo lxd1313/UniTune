@@ -1,14 +1,17 @@
-import { Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { GripVertical, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { SourceBadge } from './SourceBadge';
 
 export function QueueDrawer() {
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
   const {
     queue,
     currentTrack,
     queueOpen,
     setQueueOpen,
     playTrack,
+    reorderQueue,
     removeFromQueue,
     clearQueue,
   } = useAppStore();
@@ -16,7 +19,7 @@ export function QueueDrawer() {
 
   return (
     <aside
-      className="w-80 shrink-0 border-l flex flex-col backdrop-blur-xl"
+      className="fixed inset-0 z-40 md:static md:w-80 shrink-0 border-l flex flex-col backdrop-blur-xl safe-top safe-bottom"
       style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-sidebar)' }}
     >
       <div
@@ -26,7 +29,7 @@ export function QueueDrawer() {
         <div>
           <div className="text-sm font-semibold">跨平台播放队列</div>
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            共 {queue.length} 首连播曲目
+            共 {queue.length} 首连播曲目（支持拖拽排序）
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -61,16 +64,28 @@ export function QueueDrawer() {
             播放队列为空
           </div>
         ) : (
-          queue.map((t) => {
+          queue.map((t, idx) => {
             const active = currentTrack?.uid === t.uid;
             return (
               <div
                 key={t.uid}
-                className="group w-full px-2.5 py-2 rounded-xl flex items-center gap-2 transition hover-surface"
+                draggable
+                onDragStart={() => setDragIdx(idx)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragIdx !== null && dragIdx !== idx) {
+                    reorderQueue(dragIdx, idx);
+                  }
+                  setDragIdx(null);
+                }}
+                className="group w-full px-2 py-2 rounded-xl flex items-center gap-1.5 transition hover-surface"
                 style={{
                   background: active ? 'var(--accent-soft)' : undefined,
                 }}
               >
+                <span className="cursor-grab opacity-40 group-hover:opacity-90 shrink-0">
+                  <GripVertical className="w-3.5 h-3.5" />
+                </span>
                 <button
                   type="button"
                   onClick={() => void playTrack(t)}
