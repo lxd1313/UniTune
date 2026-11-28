@@ -170,8 +170,8 @@ const api: UniTuneApi = {
 
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
-  downloadUpdateAsset: (downloadUrl: string, assetName?: string) =>
-    ipcRenderer.invoke('update:download', downloadUrl, assetName),
+  downloadUpdateAsset: (downloadUrl: string, assetName?: string, expectedSize?: number) =>
+    ipcRenderer.invoke('update:download', downloadUrl, assetName, expectedSize),
   installDownloadedUpdate: (filePath: string) =>
     ipcRenderer.invoke('update:install', filePath),
   openReleasePage: (url?: string) => ipcRenderer.invoke('update:openRelease', url),

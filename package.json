@@ -1,6 +1,6 @@
 {
   "name": "unitune-music-player",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "合声 (UniTune) — 跨平台桌面音乐播放器，聚合 QQ 音乐、网易云音乐及公开免费音源，保留登录态与多主题动效",
   "author": "lxd1313",
   "license": "MIT",

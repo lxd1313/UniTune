@@ -925,57 +925,92 @@ async function bootstrapApp(): Promise<void> {
 
   ipcMain.handle(
     'update:download',
-    async (_e, downloadUrl: string, assetName?: string) => {
+    async (_e, downloadUrl: string, assetName?: string, expectedSize?: number) => {
       if (!isAllowedReleaseUrl(downloadUrl)) {
         return { ok: false, error: '下载链接不在官方 GitHub Release 白名单内' };
       }
+      const rawName = (assetName || 'UniTune-Update.exe').replace(/[\\/:*?"<>|]/g, '_');
+      const safeName = path.basename(rawName) || 'UniTune-Update.exe';
+
       const sendProgress = (
         percent: number,
         transferredBytes: number,
         totalBytes: number,
-        status: 'downloading' | 'done' | 'error'
+        status: 'downloading' | 'done' | 'error',
+        bytesPerSecond = 0
       ) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('update:progress', {
             percent,
             transferredBytes,
             totalBytes,
+            bytesPerSecond,
+            assetName: safeName,
             status,
           });
         }
       };
 
+      const savePath = path.join(app.getPath('downloads'), safeName);
+      const partPath = `${savePath}.part`;
+      const controller = new AbortController();
+      let idleTimer: NodeJS.Timeout | null = null;
+      const resetIdleTimer = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort(new Error('下载超时（长时间无数据响应）')), 35_000);
+      };
+
       try {
+        const initialTotal = expectedSize && expectedSize > 0 ? expectedSize : 0;
+        sendProgress(0, 0, initialTotal, 'downloading', 0);
+        resetIdleTimer();
+
         const res = await fetch(downloadUrl, {
           headers: { 'User-Agent': 'UniTune-Updater/1.0' },
           redirect: 'follow',
-          signal: AbortSignal.timeout(120_000),
+          signal: controller.signal,
         });
         if (!res.ok || !res.body) {
-          sendProgress(0, 0, 0, 'error');
+          sendProgress(0, 0, initialTotal, 'error', 0);
           return { ok: false, error: `下载失败 (HTTP ${res.status})` };
         }
 
-        const rawName = (assetName || 'UniTune-Update.zip').replace(/[\\/:*?"<>|]/g, '_');
-        const safeName = path.basename(rawName) || 'UniTune-Update.zip';
-        const savePath = path.join(app.getPath('downloads'), safeName);
-        const partPath = `${savePath}.part`;
-        const totalBytes = Number.parseInt(res.headers.get('content-length') || '0', 10) || 0;
+        const headerLen = Number.parseInt(res.headers.get('content-length') || '0', 10) || 0;
+        const totalBytes = headerLen > 0 ? headerLen : initialTotal;
         let transferredBytes = 0;
+        let lastReportAt = Date.now();
+        let lastReportBytes = 0;
+        let lastPercent = 0;
+        let smoothedSpeed = 0;
+
+        sendProgress(0, 0, totalBytes, 'downloading', 0);
 
         const ws = fs.createWriteStream(partPath);
         const reader = res.body.getReader();
         while (true) {
+          resetIdleTimer();
           const { done, value } = await reader.read();
           if (done) break;
           if (value) {
             ws.write(value);
             transferredBytes += value.byteLength;
+            const now = Date.now();
+            const elapsedMs = now - lastReportAt;
             const percent =
               totalBytes > 0 ? Math.min(99, Math.round((transferredBytes / totalBytes) * 100)) : 0;
-            sendProgress(percent, transferredBytes, totalBytes, 'downloading');
+            if (elapsedMs >= 120 || percent !== lastPercent) {
+              const instantSpeed =
+                elapsedMs > 0 ? ((transferredBytes - lastReportBytes) * 1000) / elapsedMs : smoothedSpeed;
+              smoothedSpeed =
+                smoothedSpeed > 0 ? Math.round(smoothedSpeed * 0.6 + instantSpeed * 0.4) : Math.round(instantSpeed);
+              sendProgress(percent, transferredBytes, totalBytes, 'downloading', smoothedSpeed);
+              lastReportAt = now;
+              lastReportBytes = transferredBytes;
+              lastPercent = percent;
+            }
           }
         }
+        if (idleTimer) clearTimeout(idleTimer);
         await new Promise<void>((resolve, reject) => {
           ws.on('finish', resolve);
           ws.on('error', reject);
@@ -984,11 +1019,17 @@ async function bootstrapApp(): Promise<void> {
 
         fs.renameSync(partPath, savePath);
         lastDownloadedUpdatePath = savePath;
-        sendProgress(100, transferredBytes, totalBytes || transferredBytes, 'done');
+        sendProgress(100, transferredBytes, totalBytes || transferredBytes, 'done', 0);
         shell.showItemInFolder(savePath);
         return { ok: true, savedPath: savePath };
       } catch (err) {
-        sendProgress(0, 0, 0, 'error');
+        if (idleTimer) clearTimeout(idleTimer);
+        try {
+          if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+        } catch {
+          // 忽略清理临时文件失败
+        }
+        sendProgress(0, 0, 0, 'error', 0);
         return {
           ok: false,
           error: err instanceof Error ? err.message : '下载更新文件失败',

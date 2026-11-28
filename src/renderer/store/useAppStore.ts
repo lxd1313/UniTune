@@ -1582,12 +1582,23 @@ export const useAppStore = create<AppState>((set, get) => ({
   async downloadUpdate() {
     const info = get().updateInfo;
     if (!info?.downloadUrl) return;
-    set({ downloadingUpdate: true, updateProgress: { percent: 0, transferredBytes: 0, totalBytes: 0, status: 'downloading' } });
+    set({
+      downloadingUpdate: true,
+      downloadedUpdatePath: null,
+      updateProgress: {
+        percent: 0,
+        transferredBytes: 0,
+        totalBytes: info.assetSize || 0,
+        bytesPerSecond: 0,
+        assetName: info.assetName,
+        status: 'downloading',
+      },
+    });
     try {
-      const res = await api().downloadUpdateAsset(info.downloadUrl, info.assetName);
+      const res = await api().downloadUpdateAsset(info.downloadUrl, info.assetName, info.assetSize);
       if (res.ok && res.savedPath) {
         set({ downloadedUpdatePath: res.savedPath });
-        get().notify(`新版已下载：${res.savedPath}`, 'success');
+        get().notify(`新版已下载完成：${res.savedPath}`, 'success');
       } else {
         get().notify(res.error || '下载更新失败', 'error');
       }

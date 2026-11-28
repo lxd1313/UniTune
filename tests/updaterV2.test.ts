@@ -9,9 +9,18 @@ describe('跨平台更新安装包挑选', () => {
     { name: 'UniTune-win-x64.zip', browser_download_url: 'https://github.com/lxd1313/UniTune/releases/download/v1.2.0/UniTune-win-x64.zip' },
   ];
 
-  it('按操作系统平台挑选对应安装资产', () => {
-    expect(pickPreferredAsset(assets, 'win32')?.name).toBe('UniTune-Setup-1.2.0.exe');
-    expect(pickPreferredAsset(assets, 'darwin')?.name).toBe('UniTune-1.2.0.dmg');
-    expect(pickPreferredAsset(assets, 'linux')?.name).toBe('UniTune-1.2.0.AppImage');
+  it('按操作系统平台挑选对应安装资产且不误选移动端 APK', () => {
+    const mixedAssets = [
+      { name: 'UniTune-android-debug.apk', size: 4657820, browser_download_url: 'https://github.com/lxd1313/UniTune/releases/download/v1.2.1/UniTune-android-debug.apk' },
+      ...assets,
+    ];
+    expect(pickPreferredAsset(mixedAssets, 'win32')?.name).toBe('UniTune-Setup-1.2.0.exe');
+    expect(pickPreferredAsset(mixedAssets, 'darwin')?.name).toBe('UniTune-1.2.0.dmg');
+    expect(pickPreferredAsset(mixedAssets, 'linux')?.name).toBe('UniTune-1.2.0.AppImage');
+
+    const onlyApk = [mixedAssets[0]];
+    expect(pickPreferredAsset(onlyApk, 'win32')).toBeUndefined();
+    expect(pickPreferredAsset(onlyApk, 'darwin')).toBeUndefined();
+    expect(pickPreferredAsset(onlyApk, 'linux')).toBeUndefined();
   });
 });

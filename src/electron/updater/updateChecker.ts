@@ -33,6 +33,7 @@ export function isAllowedReleaseUrl(rawUrl: string): boolean {
 
 interface GithubReleaseAsset {
   name?: string;
+  size?: number;
   browser_download_url?: string;
 }
 
@@ -49,26 +50,26 @@ export function pickPreferredAsset(
   assets: GithubReleaseAsset[] = [],
   platform: NodeJS.Platform = process.platform
 ): GithubReleaseAsset | undefined {
+  const desktopAssets = assets.filter((a) => !/\.(apk|aab|ipa)$/i.test(a.name ?? ''));
   if (platform === 'darwin') {
     return (
-      assets.find((a) => /\.dmg$/i.test(a.name ?? '')) ??
-      assets.find((a) => /\.zip$/i.test(a.name ?? '')) ??
-      assets[0]
+      desktopAssets.find((a) => /\.dmg$/i.test(a.name ?? '')) ??
+      desktopAssets.find((a) => /(mac|darwin|osx).*\.zip$/i.test(a.name ?? '')) ??
+      desktopAssets.find((a) => /\.zip$/i.test(a.name ?? ''))
     );
   }
   if (platform === 'linux') {
     return (
-      assets.find((a) => /\.AppImage$/i.test(a.name ?? '')) ??
-      assets.find((a) => /\.deb$/i.test(a.name ?? '')) ??
-      assets.find((a) => /\.tar\.gz$/i.test(a.name ?? '')) ??
-      assets[0]
+      desktopAssets.find((a) => /\.AppImage$/i.test(a.name ?? '')) ??
+      desktopAssets.find((a) => /\.deb$/i.test(a.name ?? '')) ??
+      desktopAssets.find((a) => /\.tar\.gz$/i.test(a.name ?? ''))
     );
   }
   return (
-    assets.find((a) => /setup.*\.exe$/i.test(a.name ?? '')) ??
-    assets.find((a) => /\.exe$/i.test(a.name ?? '')) ??
-    assets.find((a) => /\.zip$/i.test(a.name ?? '')) ??
-    assets[0]
+    desktopAssets.find((a) => /setup.*\.exe$/i.test(a.name ?? '')) ??
+    desktopAssets.find((a) => /\.exe$/i.test(a.name ?? '')) ??
+    desktopAssets.find((a) => /(win|x64).*\.zip$/i.test(a.name ?? '')) ??
+    desktopAssets.find((a) => /\.zip$/i.test(a.name ?? ''))
   );
 }
 
@@ -112,6 +113,7 @@ export async function checkGithubUpdates(
         releaseUrl: safeReleaseUrl,
         downloadUrl: safeDownloadUrl,
         assetName: asset?.name,
+        assetSize: asset?.size,
         publishedAt: data.published_at,
         checkedAt,
       };

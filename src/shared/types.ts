@@ -289,6 +289,8 @@ export interface UpdateDownloadProgress {
   percent: number;
   transferredBytes: number;
   totalBytes: number;
+  bytesPerSecond?: number;
+  assetName?: string;
   status: 'downloading' | 'done' | 'error';
 }
 
@@ -335,6 +337,7 @@ export interface UpdateCheckResult {
   releaseUrl: string;
   downloadUrl?: string;
   assetName?: string;
+  assetSize?: number;
   publishedAt?: string;
   checkedAt: number;
   errorMessage?: string;
@@ -518,7 +521,8 @@ export interface UniTuneApi {
   checkForUpdates: () => Promise<UpdateCheckResult>;
   downloadUpdateAsset: (
     downloadUrl: string,
-    assetName?: string
+    assetName?: string,
+    expectedSize?: number
   ) => Promise<{ ok: boolean; savedPath?: string; error?: string }>;
   installDownloadedUpdate: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
   openReleasePage: (url?: string) => Promise<void>;

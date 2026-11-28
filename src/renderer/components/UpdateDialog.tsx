@@ -10,6 +10,13 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function UpdateDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const {
@@ -118,17 +125,67 @@ export function UpdateDialog() {
           )}
         </div>
 
-        {downloadingUpdate && updateProgress && (
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              <span>正在下载更新包...</span>
-              <span className="font-mono">{updateProgress.percent}%</span>
+        {(downloadingUpdate || updateProgress?.status === 'done') && updateProgress && (
+          <div
+            className="p-3.5 rounded-2xl border space-y-2"
+            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium truncate">
+                {updateProgress.status === 'done'
+                  ? `下载完成：${updateProgress.assetName || updateInfo?.assetName || '更新包'}`
+                  : updateProgress.transferredBytes === 0
+                    ? `正在连接 GitHub 下载 ${updateProgress.assetName || updateInfo?.assetName || '更新包'}...`
+                    : `正在下载 ${updateProgress.assetName || updateInfo?.assetName || '更新包'}`}
+              </span>
+              <span
+                className="font-mono font-semibold shrink-0"
+                style={{
+                  color:
+                    updateProgress.status === 'done'
+                      ? 'var(--status-success-text)'
+                      : 'var(--accent)',
+                }}
+              >
+                {updateProgress.totalBytes > 0 || updateProgress.status === 'done'
+                  ? `${updateProgress.percent}%`
+                  : '下载中'}
+              </span>
             </div>
-            <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-panel)' }}>
+
+            <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-panel)' }}>
               <div
-                className="h-full rounded-full transition-all duration-150"
-                style={{ width: `${updateProgress.percent}%`, background: 'var(--accent)' }}
+                className={`h-full rounded-full transition-all duration-150 ${
+                  downloadingUpdate && updateProgress.totalBytes === 0 ? 'animate-pulse' : ''
+                }`}
+                style={{
+                  width:
+                    updateProgress.totalBytes > 0 || updateProgress.status === 'done'
+                      ? `${Math.max(2, updateProgress.percent)}%`
+                      : '100%',
+                  background:
+                    updateProgress.status === 'done'
+                      ? 'var(--status-success-text)'
+                      : 'linear-gradient(90deg, var(--accent), var(--accent-2))',
+                }}
               />
+            </div>
+
+            <div
+              className="flex items-center justify-between text-[11px] font-mono"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span>
+                {formatBytes(updateProgress.transferredBytes)}
+                {updateProgress.totalBytes > 0 ? ` / ${formatBytes(updateProgress.totalBytes)}` : ''}
+              </span>
+              <span>
+                {updateProgress.status === 'done'
+                  ? '已保存到下载目录'
+                  : updateProgress.bytesPerSecond && updateProgress.bytesPerSecond > 0
+                    ? `${formatBytes(updateProgress.bytesPerSecond)}/s`
+                    : '计算速度中...'}
+              </span>
             </div>
           </div>
         )}
@@ -137,7 +194,7 @@ export function UpdateDialog() {
           <button
             type="button"
             onClick={() => void checkForUpdates(true)}
-            disabled={checkingUpdate}
+            disabled={checkingUpdate || downloadingUpdate}
             className="px-3.5 py-2 rounded-xl text-xs border flex items-center gap-1.5 hover-surface cursor-pointer disabled:opacity-50"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
@@ -162,11 +219,21 @@ export function UpdateDialog() {
                 type="button"
                 onClick={() => void downloadUpdate()}
                 disabled={downloadingUpdate}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-70"
                 style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-2))' }}
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>{downloadingUpdate ? '正在下载...' : '一键下载新版'}</span>
+                {downloadingUpdate ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {downloadingUpdate
+                    ? updateProgress && updateProgress.totalBytes > 0
+                      ? `正在下载 ${updateProgress.percent}%`
+                      : '正在下载...'
+                    : '一键下载新版'}
+                </span>
               </button>
             )
           )}

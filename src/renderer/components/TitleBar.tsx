@@ -28,6 +28,8 @@ export function TitleBar() {
     nowPlayingOpen,
     currentTrack,
     updateInfo,
+    downloadingUpdate,
+    updateProgress,
     setUpdateModalOpen,
   } = useAppStore();
 
@@ -138,15 +140,23 @@ export function TitleBar() {
           </button>
         )}
 
-        {updateInfo?.status === 'update-available' && (
+        {(updateInfo?.status === 'update-available' || downloadingUpdate) && (
           <button
             type="button"
             onClick={() => setUpdateModalOpen(true)}
             className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer status-banner-ok"
-            title={`发现新版本 v${updateInfo.latestVersion}，点击查看更新`}
+            title={
+              downloadingUpdate
+                ? `正在下载更新包（${updateProgress?.percent ?? 0}%），点击查看进度`
+                : `发现新版本 v${updateInfo?.latestVersion}，点击查看更新`
+            }
           >
-            <ArrowUpCircle className="w-3.5 h-3.5" />
-            <span>新版 v{updateInfo.latestVersion}</span>
+            <ArrowUpCircle className={`w-3.5 h-3.5 ${downloadingUpdate ? 'animate-pulse' : ''}`} />
+            <span>
+              {downloadingUpdate
+                ? `下载中 ${updateProgress?.percent ?? 0}%`
+                : `新版 v${updateInfo?.latestVersion}`}
+            </span>
           </button>
         )}
 

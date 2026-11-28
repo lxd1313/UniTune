@@ -143,6 +143,9 @@ export function SettingsView() {
     appVersion,
     updateInfo,
     checkingUpdate,
+    downloadingUpdate,
+    updateProgress,
+    setUpdateModalOpen,
     checkForUpdates,
     openReleasePage,
     notify,
@@ -1167,6 +1170,36 @@ export function SettingsView() {
           />
           <span>启动应用时自动检查 GitHub 新版本并推送系统更新提醒</span>
         </label>
+
+        {downloadingUpdate && updateProgress && (
+          <div
+            onClick={() => setUpdateModalOpen(true)}
+            className="p-3 rounded-xl border space-y-1.5 cursor-pointer hover-surface"
+            style={{ background: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
+            title="点击打开更新弹窗查看详情"
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="truncate">
+                正在下载更新包：{updateProgress.assetName || updateInfo?.assetName || '最新版'}
+              </span>
+              <span className="font-mono font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                {updateProgress.totalBytes > 0 ? `${updateProgress.percent}%` : '下载中...'}
+              </span>
+            </div>
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-card)' }}>
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{
+                  width:
+                    updateProgress.totalBytes > 0
+                      ? `${Math.max(2, updateProgress.percent)}%`
+                      : '100%',
+                  background: 'linear-gradient(90deg, var(--accent), var(--accent-2))',
+                }}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 11. 备份导出、导入与完全退出 */}
